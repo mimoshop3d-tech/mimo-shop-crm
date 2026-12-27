@@ -44,7 +44,7 @@ describe("salvamento do painel da vendedora", () => {
     expect(window.localStorage.getItem("mimo3d-panel-local-v1")).toContain("Mimos para sua marca");
   });
 
-  it("mantém o corpo do modal rolável e salva pelo botão destacado do topo", async () => {
+  it("abre o editor em uma página rolável e salva pelo botão destacado do topo", async () => {
     vi.spyOn(Date.prototype, "toISOString").mockReturnValue("2026-12-24T12:00:00.000Z");
     const queryClient = new QueryClient();
     render(
@@ -59,12 +59,11 @@ describe("salvamento do painel da vendedora", () => {
     fireEvent.click(screen.getByRole("button", { name: /Novo produto ou kit/ }));
     const dialog = screen.getByRole("dialog");
     const fieldset = dialog.querySelector("fieldset");
-    const card = dialog.querySelector("#catalog-item-form")?.parentElement;
     const footer = dialog.querySelector("form > div:last-child");
-    expect(dialog).toHaveClass("w-[min(96vw,64rem)]", "overflow-hidden");
-    expect(card).toHaveClass("max-h-[90vh]", "flex", "overflow-hidden");
-    expect(fieldset).toHaveClass("flex-1", "overflow-y-auto", "min-h-0", "overscroll-contain");
-    expect(footer).toHaveClass("shrink-0");
+    expect(dialog).toHaveClass("fixed", "inset-0", "overflow-y-auto");
+    expect(fieldset).toHaveClass("space-y-5", "px-5", "py-5");
+    expect(fieldset).not.toHaveClass("overflow-y-auto");
+    expect(footer).toHaveClass("sticky", "bottom-0");
 
     fireEvent.change(dialog.querySelector("input")!, {
       target: { value: "Produto salvo pelo topo" },
@@ -93,7 +92,7 @@ describe("salvamento do painel da vendedora", () => {
       target: { value: "Rascunho não salvo" },
     });
 
-    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Voltar ao catálogo" }));
 
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(readPanelData().products.some((product) => product.name === "Rascunho não salvo")).toBe(

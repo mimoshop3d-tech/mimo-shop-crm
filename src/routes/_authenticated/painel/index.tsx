@@ -18,11 +18,14 @@ export const Route = createFileRoute("/_authenticated/painel/")({
 });
 
 function PanelOverview() {
-  const [period, setPeriod] = useState("30");
+  const [month, setMonth] = useState(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  });
 
   return (
     <PanelShell>
-      <DashboardPage period={period} onPeriodChange={setPeriod} />
+      <DashboardPage month={month} onMonthChange={setMonth} />
     </PanelShell>
   );
 }

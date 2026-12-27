@@ -2,7 +2,10 @@ import { useEffect, useRef, useState, type DragEvent, type FormEvent } from "rea
 import { useMutation } from "@tanstack/react-query";
 import {
   Archive,
+  ArrowLeft,
   CalendarDays,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   ImageIcon,
   PackageOpen,
@@ -73,7 +76,7 @@ type FormState = {
   collection: "PETS" | "VOLTA ÀS AULAS";
   category: string;
   kind: "product" | "kit";
-  status: "idea" | "prototype" | "approved" | "published" | "paused" | "archived";
+  status: "idea" | "prototype" | "approved" | "published" | "paused" | "archived" | "draft";
   productType: "printed_3d";
   images: string[];
   material: string;
@@ -162,6 +165,17 @@ function contentString(content: Record<string, unknown>, key: string) {
   const value = content[key];
   return typeof value === "string" ? value : "";
 }
+
+function collectionName(item: CatalogItem) {
+  const source = item.product ?? item.template;
+  const category =
+    item.product?.category ||
+    (source.kind === "kit" ? (source.collection === "PETS" ? "Pet" : "Escolar") : "Avulsos");
+  if (category === "Escolar") return "Kit Volta às Aulas";
+  if (category === "Pet") return "Linha Pet";
+  return category;
+}
+
 function fromTemplate(template: CatalogTemplate): FormState {
   const content = templateContent(template);
   return {
@@ -423,6 +437,7 @@ export function CatalogPage({
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState<FormState>(blank);
   const [error, setError] = useState<string>();
+  const [photoError, setPhotoError] = useState<string>();
   const [collectionDraft, setCollectionDraft] = useState("");
   const [titleEditing, setTitleEditing] = useState(false);
   const [titleDraft, setTitleDraft] = useState(data.catalogTitle ?? DEFAULT_CATALOG_TITLE);
@@ -441,6 +456,7 @@ export function CatalogPage({
     setForm(blank);
     initialForm.current = blank;
     setError(undefined);
+    setPhotoError(undefined);
   }
 
   const save = useMutation({
@@ -502,13 +518,15 @@ export function CatalogPage({
     if (files.length === 0) return;
     try {
       const images = await readImageFiles(files);
+      setPhotoError(undefined);
       setForm((current) => {
         return { ...current, images: [...current.images, ...images] };
       });
     } catch (uploadError) {
-      toast.error(
-        uploadError instanceof Error ? uploadError.message : "Não foi possível carregar as fotos.",
-      );
+      const message =
+        uploadError instanceof Error ? uploadError.message : "Não foi possível carregar as fotos.";
+      setPhotoError(message);
+      toast.error(message);
     }
   }
 
@@ -537,7 +555,9 @@ export function CatalogPage({
     if (!value) return;
     const next = [...new Set([...collections, value])];
     try {
-      await localPanelActions.saveCatalogCollections({ data: { collections: next } });
+      await localPanelActions.saveCatalogCollections({
+        data: { collections: next },
+      });
       setForm({ ...form, category: value });
       setCollectionDraft("");
       toast.success("Linha adicionada.");
@@ -569,6 +589,7 @@ export function CatalogPage({
     initialForm.current = nextForm;
     setForm(nextForm);
     setError(undefined);
+    setPhotoError(undefined);
     setOpen(true);
   }
   function duplicate(item: CatalogItem) {
@@ -576,9 +597,14 @@ export function CatalogPage({
       ? fromProduct(item.product, collections)
       : fromTemplate(item.template);
     const { id: _id, templateId: _templateId, ...rest } = source;
-    const nextForm = { ...rest, name: `${source.name} (cópia)`, status: "idea" as const };
+    const nextForm = {
+      ...rest,
+      name: `${source.name} (cópia)`,
+      status: "idea" as const,
+    };
     initialForm.current = nextForm;
     setForm(nextForm);
+    setPhotoError(undefined);
     setOpen(true);
   }
   function exportCatalogPdf() {
@@ -601,8 +627,12 @@ export function CatalogPage({
             image.complete
               ? Promise.resolve()
               : new Promise<void>((resolve) => {
-                  image.addEventListener("load", () => resolve(), { once: true });
-                  image.addEventListener("error", () => resolve(), { once: true });
+                  image.addEventListener("load", () => resolve(), {
+                    once: true,
+                  });
+                  image.addEventListener("error", () => resolve(), {
+                    once: true,
+                  });
                 }),
           );
           await Promise.race([
@@ -699,12 +729,6 @@ export function CatalogPage({
       )
     ) {
       setError("Informe preços válidos, usando vírgula ou ponto nos centavos.");
-      return;
-    }
-    if (form.status === "published" && new Set(photos).size < 6) {
-      setError(
-        "Para publicar, adicione no mínimo 6 fotos do produto ou kit. Você ainda pode salvá-lo como rascunho.",
-      );
       return;
     }
     if (
@@ -901,7 +925,7 @@ export function CatalogPage({
               <SelectItem value="all">Todos os status</SelectItem>
               {Object.entries(statusLabels)
                 .filter(([key]) =>
-                  ["idea", "prototype", "approved", "published", "archived"].includes(key),
+                  ["idea", "prototype", "approved", "published", "draft", "archived"].includes(key),
                 )
                 .map(([key, label]) => (
                   <SelectItem key={key} value={key}>
@@ -912,165 +936,181 @@ export function CatalogPage({
           </Select>
         </div>
       </div>
-      <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-        {filtered.map((item) => {
-          const source = item.product ?? item.template;
-          const isTemplate = !item.product;
-          const itemImages = item.product ? productImages(item.product) : [];
-          const coverImage = itemImages[0] ?? null;
-          return (
-            <article
-              key={item.key}
-              className="group overflow-hidden rounded-3xl border bg-card card-shadow"
+      <div className="space-y-8">
+        {[...new Set(filtered.map(collectionName))].map((group) => (
+          <section key={group} aria-labelledby={`catalog-group-${group}`}>
+            <h2
+              id={`catalog-group-${group}`}
+              className="mb-4 border-b border-[#C69FD5]/40 pb-2 text-xl font-extrabold text-[#3B2054]"
             >
-              <div className="relative aspect-[4/3] overflow-hidden bg-muted">
-                {coverImage ? (
-                  <ImageCarousel
-                    images={itemImages}
-                    alt={source.name}
-                    className="size-full"
-                    imageClassName="size-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
-                  />
-                ) : item.product?.pending_tests ? (
-                  <div className="grid size-full place-items-center bg-muted p-6 text-center">
-                    <div>
-                      <ImageIcon className="mx-auto size-8 text-muted-foreground" />
-                      <p className="mt-3 text-sm font-semibold">Foto própria pendente</p>
-                    </div>
-                  </div>
-                ) : (
-                  <img
-                    src={conceptImage(productImageKey(source))}
-                    alt={`Conceito visual de ${source.name}`}
-                    className="size-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
-                    loading="lazy"
-                    onError={applyMediaFallback}
-                  />
-                )}
-                <span className="absolute left-3 top-3 rounded-full bg-card/90 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide">
-                  {coverImage
-                    ? "Imagem cadastrada"
-                    : item.product?.pending_tests
-                      ? "Foto pendente"
-                      : "Imagem de conceito"}
-                </span>
-              </div>
-              <div className="p-5">
-                <div className="flex items-center justify-between gap-2">
-                  <StatusBadge status={source.status} />
-                  <span className="text-xs font-semibold text-muted-foreground">
-                    {item.product?.category ??
-                      (source.kind === "kit" ? "Kit" : collectionLabels[source.collection])}
-                  </span>
-                </div>
-                <h2 className="mt-3 text-xl font-extrabold">{source.name}</h2>
-                <p className="mt-2 line-clamp-2 min-h-10 text-sm leading-relaxed text-muted-foreground">
-                  {source.description}
-                </p>
-                <div className="mt-4 flex items-end justify-between gap-3">
-                  <div>
-                    <p className="text-xs text-muted-foreground">Preço de venda</p>
-                    <p className="font-bold">
-                      {item.product?.sale_price !== null && item.product?.sale_price !== undefined
-                        ? formatMoney(item.product.sale_price)
-                        : "A definir"}
-                    </p>
-                  </div>
-                  {isTemplate && (
-                    <span className="text-xs text-muted-foreground">Ideia do briefing</span>
-                  )}
-                </div>
-                <div className="mt-5 flex gap-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="flex-1"
-                    disabled={!canEdit}
-                    onClick={() => edit(item)}
-                  >
-                    <Pencil />
-                    Editar
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    disabled={!canEdit}
-                    onClick={() => duplicate(item)}
-                    aria-label={`Duplicar ${source.name}`}
-                  >
-                    <Copy />
-                  </Button>
-                  {item.product && (
-                    <Button
-                      variant="outline"
-                      size="icon-sm"
-                      disabled={!canEdit}
-                      onClick={() =>
-                        changeStatus.mutate({
-                          data: {
-                            id: source.id,
-                            status: source.status === "published" ? "paused" : "published",
-                          },
-                        })
-                      }
-                      aria-label={
-                        source.status === "published"
-                          ? `Pausar ${source.name}`
-                          : `Reativar ${source.name}`
-                      }
-                      title={source.status === "published" ? "Pausar na loja" : "Reativar na loja"}
+              {group}
+            </h2>
+            <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+              {filtered
+                .filter((item) => collectionName(item) === group)
+                .map((item) => {
+                  const source = item.product ?? item.template;
+                  const isTemplate = !item.product;
+                  const itemImages = item.product ? productImages(item.product) : [];
+                  const coverImage = itemImages[0] ?? null;
+                  return (
+                    <article
+                      key={item.key}
+                      className="group overflow-hidden rounded-3xl border bg-card card-shadow"
                     >
-                      {source.status === "published" ? <Pause /> : <Play />}
-                    </Button>
-                  )}
-                  {item.product && (
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      disabled={!canEdit}
-                      onClick={() => {
-                        if (window.confirm(`Arquivar “${source.name}”?`))
-                          archive.mutate({ data: { id: source.id } });
-                      }}
-                      aria-label={`Arquivar ${source.name}`}
-                    >
-                      <Archive />
-                    </Button>
-                  )}
-                  {item.product && (
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      disabled={!canEdit}
-                      onClick={() => {
-                        if (window.confirm(`Excluir “${source.name}” do catálogo?`))
-                          remove.mutate({ data: { id: source.id } });
-                      }}
-                      aria-label={`Excluir ${source.name}`}
-                    >
-                      <Trash2 />
-                    </Button>
-                  )}
-                </div>
-                {item.product && (
-                  <p className="mt-3 text-[11px] text-muted-foreground">
-                    Atualizado em {formatDate(item.product.updated_at)}
-                  </p>
-                )}
-              </div>
-            </article>
-          );
-        })}
+                      <div className="relative aspect-[4/3] overflow-hidden bg-muted">
+                        {coverImage ? (
+                          <ImageCarousel
+                            images={itemImages}
+                            alt={source.name}
+                            className="size-full"
+                            imageClassName="size-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+                          />
+                        ) : item.product?.pending_tests ? (
+                          <div className="grid size-full place-items-center bg-muted p-6 text-center">
+                            <div>
+                              <ImageIcon className="mx-auto size-8 text-muted-foreground" />
+                              <p className="mt-3 text-sm font-semibold">Foto própria pendente</p>
+                            </div>
+                          </div>
+                        ) : (
+                          <img
+                            src={conceptImage(productImageKey(source))}
+                            alt={`Conceito visual de ${source.name}`}
+                            className="size-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+                            loading="lazy"
+                            onError={applyMediaFallback}
+                          />
+                        )}
+                        <span className="absolute left-3 top-3 rounded-full bg-card/90 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide">
+                          {coverImage
+                            ? "Imagem cadastrada"
+                            : item.product?.pending_tests
+                              ? "Foto pendente"
+                              : "Imagem de conceito"}
+                        </span>
+                      </div>
+                      <div className="p-5">
+                        <div className="flex items-center justify-between gap-2">
+                          <StatusBadge status={source.status} />
+                          <span className="text-xs font-semibold text-muted-foreground">
+                            {item.product?.category ??
+                              (source.kind === "kit" ? "Kit" : collectionLabels[source.collection])}
+                          </span>
+                        </div>
+                        <h2 className="mt-3 text-xl font-extrabold">{source.name}</h2>
+                        <p className="mt-2 line-clamp-2 min-h-10 text-sm leading-relaxed text-muted-foreground">
+                          {source.description}
+                        </p>
+                        <div className="mt-4 flex items-end justify-between gap-3">
+                          <div>
+                            <p className="text-xs text-muted-foreground">Preço de venda</p>
+                            <p className="font-bold">
+                              {item.product?.sale_price !== null &&
+                              item.product?.sale_price !== undefined
+                                ? formatMoney(item.product.sale_price)
+                                : "A definir"}
+                            </p>
+                          </div>
+                          {isTemplate && (
+                            <span className="text-xs text-muted-foreground">Ideia do briefing</span>
+                          )}
+                        </div>
+                        <div className="mt-5 flex gap-2">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="flex-1"
+                            disabled={!canEdit}
+                            onClick={() => edit(item)}
+                          >
+                            <Pencil />
+                            Editar
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            disabled={!canEdit}
+                            onClick={() => duplicate(item)}
+                            aria-label={`Duplicar ${source.name}`}
+                          >
+                            <Copy />
+                          </Button>
+                          {item.product && (
+                            <Button
+                              variant="outline"
+                              size="icon-sm"
+                              disabled={!canEdit}
+                              onClick={() =>
+                                changeStatus.mutate({
+                                  data: {
+                                    id: source.id,
+                                    status: source.status === "published" ? "paused" : "published",
+                                  },
+                                })
+                              }
+                              aria-label={
+                                source.status === "published"
+                                  ? `Pausar ${source.name}`
+                                  : `Reativar ${source.name}`
+                              }
+                              title={
+                                source.status === "published"
+                                  ? "Pausar na loja"
+                                  : "Reativar na loja"
+                              }
+                            >
+                              {source.status === "published" ? <Pause /> : <Play />}
+                            </Button>
+                          )}
+                          {item.product && (
+                            <Button
+                              variant="ghost"
+                              size="icon-sm"
+                              disabled={!canEdit}
+                              onClick={() => {
+                                if (window.confirm(`Arquivar “${source.name}”?`))
+                                  archive.mutate({ data: { id: source.id } });
+                              }}
+                              aria-label={`Arquivar ${source.name}`}
+                            >
+                              <Archive />
+                            </Button>
+                          )}
+                          {item.product && (
+                            <Button
+                              variant="ghost"
+                              size="icon-sm"
+                              disabled={!canEdit}
+                              onClick={() => {
+                                if (window.confirm(`Excluir “${source.name}” do catálogo?`))
+                                  remove.mutate({ data: { id: source.id } });
+                              }}
+                              aria-label={`Excluir ${source.name}`}
+                            >
+                              <Trash2 />
+                            </Button>
+                          )}
+                        </div>
+                        {item.product && (
+                          <p className="mt-3 text-[11px] text-muted-foreground">
+                            Atualizado em {formatDate(item.product.updated_at)}
+                          </p>
+                        )}
+                      </div>
+                    </article>
+                  );
+                })}
+            </div>
+          </section>
+        ))}
       </div>
-      <Dialog
-        open={open}
-        onOpenChange={(nextOpen) => {
-          if (nextOpen) setOpen(true);
-          else closeEditor();
-        }}
-      >
-        <DialogContent
-          className="w-[min(96vw,64rem)] max-w-none overflow-hidden border-0 bg-transparent p-0 text-[#3B2054] shadow-none"
+      {open && (
+        <section
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="catalog-editor-title"
+          className="fixed inset-0 z-50 overflow-y-auto bg-[#FDFDC9] px-4 py-4 text-[#3B2054] sm:px-6 sm:py-6"
           onPaste={(event) => {
             const files = clipboardImageFiles(event.clipboardData);
             if (files.length > 0) {
@@ -1079,21 +1119,24 @@ export function CatalogPage({
             }
           }}
         >
-          <div className="flex max-h-[90vh] min-h-0 w-full flex-col gap-0 overflow-hidden rounded-2xl border border-[#C69FD5]/40 bg-[#FDFDC9] p-0 text-[#3B2054] shadow-lg">
-            <DialogHeader className="shrink-0 border-b border-[#C69FD5]/30 px-6 py-4">
-              <DialogTitle>
-                {form.id ? "Editar produto ou kit" : "Cadastrar produto ou kit"}
-              </DialogTitle>
-              <DialogDescription>
-                Campos sem informação ficam como “Dados incompletos”. Nada é calculado com valores
-                inventados.
-              </DialogDescription>
-            </DialogHeader>
-            <form id="catalog-item-form" onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
-              <fieldset
-                disabled={!canEdit}
-                className="min-h-0 flex-1 space-y-5 overflow-y-auto scroll-smooth overscroll-contain px-6 py-5"
-              >
+          <div className="mx-auto max-w-5xl rounded-2xl border border-[#C69FD5]/40 bg-[#FDFDC9] text-[#3B2054] shadow-lg">
+            <header className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-4 border-b border-[#C69FD5]/30 bg-[#FDFDC9]/95 px-5 py-4 backdrop-blur sm:px-8">
+              <div>
+                <h2 id="catalog-editor-title" className="text-xl font-extrabold">
+                  {form.id ? "Editar produto ou kit" : "Cadastrar produto ou kit"}
+                </h2>
+                <p className="mt-1 text-sm text-[#3B2054]/70">
+                  Campos sem informação ficam como “Dados incompletos”. Nada é calculado com valores
+                  inventados.
+                </p>
+              </div>
+              <Button type="button" variant="outline" onClick={closeEditor}>
+                <ArrowLeft />
+                Voltar ao catálogo
+              </Button>
+            </header>
+            <form id="catalog-item-form" onSubmit={submit} className="flex flex-col">
+              <fieldset disabled={!canEdit} className="space-y-5 px-5 py-5 sm:px-8">
                 <nav className="sticky top-0 z-10 flex gap-2 overflow-x-auto bg-[#FDFDC9] py-1 text-xs font-bold">
                   {[
                     ["#fotos", "Fotos e capa"],
@@ -1204,13 +1247,19 @@ export function CatalogPage({
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                          {["idea", "prototype", "approved", "published", "paused", "archived"].map(
-                            (key) => (
-                              <SelectItem key={key} value={key}>
-                                {statusLabels[key]}
-                              </SelectItem>
-                            ),
-                          )}
+                          {[
+                            "idea",
+                            "prototype",
+                            "approved",
+                            "published",
+                            "draft",
+                            "paused",
+                            "archived",
+                          ].map((key) => (
+                            <SelectItem key={key} value={key}>
+                              {statusLabels[key]}
+                            </SelectItem>
+                          ))}
                         </SelectContent>
                       </Select>
                     </Field>
@@ -1311,7 +1360,10 @@ export function CatalogPage({
                       <Checkbox
                         checked={form.disclaimerCustomizable}
                         onCheckedChange={(checked) =>
-                          setForm({ ...form, disclaimerCustomizable: checked === true })
+                          setForm({
+                            ...form,
+                            disclaimerCustomizable: checked === true,
+                          })
                         }
                       />
                       Informar que o produto é personalizável
@@ -1320,7 +1372,10 @@ export function CatalogPage({
                       <Checkbox
                         checked={form.disclaimerIllustrative}
                         onCheckedChange={(checked) =>
-                          setForm({ ...form, disclaimerIllustrative: checked === true })
+                          setForm({
+                            ...form,
+                            disclaimerIllustrative: checked === true,
+                          })
                         }
                       />
                       Informar que a imagem é meramente ilustrativa
@@ -1342,21 +1397,31 @@ export function CatalogPage({
                           redimensionadas para economizar espaço; você pode adicionar seis ou mais,
                           definir a capa e arrastar para reordenar.
                         </p>
-                        <p className="mt-2 text-xs font-bold">
-                          {new Set(photos).size}/6 fotos mínimas para publicar
-                        </p>
-                        <input
-                          className="mt-3 block w-full text-sm"
-                          type="file"
-                          accept="image/*"
-                          multiple
-                          onChange={(event) => {
-                            if (event.currentTarget.files?.length)
-                              void addPhotos(event.currentTarget.files);
-                            event.currentTarget.value = "";
-                          }}
-                        />
+                        <p className="mt-2 text-xs font-bold">{photos.length} fotos selecionadas</p>
+                        <label className="mt-4 inline-flex min-h-12 cursor-pointer items-center justify-center rounded-xl bg-[#3B2054] px-6 py-3 font-bold text-white transition hover:bg-[#3B2054]/90">
+                          <Plus className="mr-2 size-5" />
+                          + Adicionar fotos
+                          <input
+                            className="sr-only"
+                            type="file"
+                            accept="image/*"
+                            multiple
+                            onChange={(event) => {
+                              if (event.currentTarget.files?.length)
+                                void addPhotos(event.currentTarget.files);
+                              event.currentTarget.value = "";
+                            }}
+                          />
+                        </label>
                       </div>
+                      {photoError && (
+                        <p
+                          role="alert"
+                          className="mt-2 rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-sm font-semibold text-destructive"
+                        >
+                          {photoError}
+                        </p>
+                      )}
                       {photos.length > 0 && (
                         <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
                           {photos.map((photo, index) => (
@@ -1390,7 +1455,27 @@ export function CatalogPage({
                                   onClick={() => reorderPhotos(index, 0)}
                                 >
                                   <Star />
-                                  {index === 0 ? "Capa" : "Definir capa"}
+                                  {index === 0 ? "Capa" : "Definir como capa"}
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon-sm"
+                                  disabled={index === 0}
+                                  aria-label={`Mover foto ${index + 1} para a esquerda`}
+                                  onClick={() => reorderPhotos(index, index - 1)}
+                                >
+                                  <ChevronLeft />
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon-sm"
+                                  disabled={index === photos.length - 1}
+                                  aria-label={`Mover foto ${index + 1} para a direita`}
+                                  onClick={() => reorderPhotos(index, index + 1)}
+                                >
+                                  <ChevronRight />
                                 </Button>
                                 <Button
                                   type="button"
@@ -1480,7 +1565,12 @@ export function CatalogPage({
                     <AreaField
                       label="Campos de personalização"
                       value={form.personalizationFields}
-                      onChange={(e) => setForm({ ...form, personalizationFields: e.target.value })}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          personalizationFields: e.target.value,
+                        })
+                      }
                     />
                     <AreaField
                       label="Conteúdo do kit (um por linha)"
@@ -1579,7 +1669,7 @@ export function CatalogPage({
                 </section>
                 <FormError message={error} />
               </fieldset>
-              <div className="shrink-0 flex justify-end gap-2 border-t border-[#C69FD5]/30 bg-white/90 px-6 py-4">
+              <div className="sticky bottom-0 flex justify-end gap-2 border-t border-[#C69FD5]/30 bg-white/95 px-5 py-4 backdrop-blur sm:px-8">
                 <Button type="button" variant="outline" onClick={closeEditor}>
                   Cancelar
                 </Button>
@@ -1589,8 +1679,8 @@ export function CatalogPage({
               </div>
             </form>
           </div>
-        </DialogContent>
-      </Dialog>
+        </section>
+      )}
       <Dialog open={pdfDialogOpen} onOpenChange={setPdfDialogOpen}>
         <DialogContent className="max-h-[90vh] max-w-xl overflow-y-auto">
           <DialogHeader>

@@ -9,7 +9,7 @@ export async function readImageFiles(files: FileList | File[]) {
         throw new Error(`${file.name} não é uma imagem válida.`);
       }
       const bitmap = await createImageBitmap(file);
-      const scale = Math.min(1, 1200 / Math.max(bitmap.width, bitmap.height));
+      const scale = Math.min(1, 1000 / Math.max(bitmap.width, bitmap.height));
       const canvas = document.createElement("canvas");
       canvas.width = Math.max(1, Math.round(bitmap.width * scale));
       canvas.height = Math.max(1, Math.round(bitmap.height * scale));
