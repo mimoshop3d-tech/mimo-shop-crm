@@ -271,7 +271,7 @@ export function ExpensesDashboard({
                 className={`rounded-2xl border p-4 text-left transition hover:border-[#3B2054] ${
                   categoryFilter === category
                     ? "border-[#3B2054] bg-[#C69FD5]/35"
-                    : "border-[#C69FD5]/40 bg-[#FDFDC9]"
+                    : "border-[#C69FD5]/40 bg-white"
                 }`}
               >
                 <p className="text-xs font-semibold text-[#3B2054]/70">

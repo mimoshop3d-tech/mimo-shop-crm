@@ -618,7 +618,7 @@ export function EntrepreneursPage() {
                 Adicionar pergunta
               </Button>
               <Field label="Avisos obrigatórios">
-                <p className="rounded-xl border bg-[#FDFDC9]/50 p-3 text-sm font-semibold">
+                <p className="rounded-xl border bg-white p-3 text-sm font-semibold">
                   Orçamento sob consulta. Personalização sujeita à aprovação do projeto. O envio da
                   solicitação não confirma compra fechada.
                 </p>

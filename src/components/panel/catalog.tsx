@@ -1145,7 +1145,7 @@ export function CatalogPage({
           role="dialog"
           aria-modal="true"
           aria-labelledby="catalog-editor-title"
-          className="fixed inset-0 z-50 overflow-y-auto bg-[#FDFDC9] px-4 py-4 text-[#3B2054] sm:px-6 sm:py-6"
+          className="fixed inset-0 z-50 overflow-y-auto bg-[#FAF9FC] px-4 py-4 text-[#3B2054] sm:px-6 sm:py-6"
           onPaste={(event) => {
             const files = clipboardImageFiles(event.clipboardData);
             if (files.length > 0) {
@@ -1154,8 +1154,8 @@ export function CatalogPage({
             }
           }}
         >
-          <div className="mx-auto max-w-5xl rounded-2xl border border-[#C69FD5]/40 bg-[#FDFDC9] text-[#3B2054] shadow-lg">
-            <header className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-4 border-b border-[#C69FD5]/30 bg-[#FDFDC9]/95 px-5 py-4 backdrop-blur sm:px-8">
+          <div className="mx-auto max-w-5xl rounded-2xl border border-[#E6E0EE] bg-white text-[#3B2054] shadow-lg">
+            <header className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-4 border-b border-[#E6E0EE] bg-white/95 px-5 py-4 backdrop-blur sm:px-8">
               <div>
                 <h2 id="catalog-editor-title" className="text-xl font-extrabold">
                   {form.id ? "Editar produto ou kit" : "Cadastrar produto ou kit"}
@@ -1172,7 +1172,7 @@ export function CatalogPage({
             </header>
             <form id="catalog-item-form" onSubmit={submit} className="flex flex-col">
               <fieldset disabled={!canEdit} className="space-y-5 px-5 py-5 sm:px-8">
-                <nav className="sticky top-0 z-10 flex gap-2 overflow-x-auto bg-[#FDFDC9] py-1 text-xs font-bold">
+                <nav className="sticky top-0 z-10 flex gap-2 overflow-x-auto bg-white py-1 text-xs font-bold">
                   {[
                     ["#fotos", "Fotos e capa"],
                     ["#dados", "Dados e preço"],
@@ -1428,7 +1428,7 @@ export function CatalogPage({
                   <div className="sm:col-span-2">
                     <Field label="Galeria de fotos do produto ou kit">
                       <div
-                        className="rounded-2xl border-2 border-dashed border-[#3B2054]/30 bg-[#FDFDC9]/50 p-5 text-center"
+                        className="rounded-2xl border-2 border-dashed border-[#3B2054]/30 bg-[#FAF9FC] p-5 text-center"
                         onDragOver={(event: DragEvent<HTMLDivElement>) => event.preventDefault()}
                         onDrop={(event: DragEvent<HTMLDivElement>) => {
                           event.preventDefault();

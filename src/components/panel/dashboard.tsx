@@ -160,7 +160,7 @@ export function DashboardPage({
         <button
           type="button"
           onClick={() => setShowExpenses(true)}
-          className="rounded-3xl border-2 border-[#C69FD5] bg-[#FDFDC9] p-5 text-left text-[#3B2054] shadow-sm transition hover:-translate-y-0.5 hover:border-[#3B2054] hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B2054] focus-visible:ring-offset-2"
+          className="rounded-3xl border-2 border-[#C69FD5] bg-white p-5 text-left text-[#3B2054] shadow-sm transition hover:-translate-y-0.5 hover:border-[#3B2054] hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B2054] focus-visible:ring-offset-2"
           aria-label={`Despesas de ${monthName}: ${formatMoney(expenses)}. Clique para detalhar.`}
         >
           <div className="flex items-start justify-between gap-3">

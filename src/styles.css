@@ -91,6 +91,23 @@
   --sidebar-ring: #3b2054;
 }
 
+.panel-shell {
+  --background: #faf9fc;
+  --card: #ffffff;
+  --card-foreground: #3b2054;
+  --popover: #ffffff;
+  --popover-foreground: #3b2054;
+  --muted: #f2edf5;
+  --muted-foreground: #665475;
+  --warning: #f2edf5;
+  --warning-foreground: #3b2054;
+  --border: #e6e0ee;
+  --input: #e6e0ee;
+  --sidebar: #ffffff;
+  --sidebar-foreground: #3b2054;
+  --sidebar-border: #e6e0ee;
+}
+
 .dark {
   color-scheme: light;
 }
