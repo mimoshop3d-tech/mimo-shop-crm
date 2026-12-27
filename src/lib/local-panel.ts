@@ -82,6 +82,7 @@ function seed(): PanelData {
         category: kit.collection === "PETS" ? "Pet" : "Escolar",
         kind: "kit",
         status: "published",
+        is_b2b: false,
         product_type: "printed_3d",
         image_url: kit.imageUrl,
         photo_urls: [...(kit.photoUrls ?? [])],
@@ -128,6 +129,7 @@ function seed(): PanelData {
         category: "Avulsos",
         kind: "product",
         status: "published",
+        is_b2b: false,
         product_type: "printed_3d",
         image_url: product.imageUrl,
         photo_urls: [...(product.photoUrls ?? [])],
@@ -389,6 +391,7 @@ export const localPanelActions = {
         category: data["category"],
         kind: data["kind"],
         status: data["status"],
+        is_b2b: data["isB2b"] === true,
         product_type: "printed_3d",
         image_url: (Array.isArray(data["images"]) ? data["images"][0] : data["imageUrl"]) || null,
         photo_urls: Array.isArray(data["images"]) ? data["images"].slice(1) : data["photoUrls"],
@@ -437,12 +440,13 @@ export const localPanelActions = {
         created_at: now,
         updated_at: now,
       };
-      const exists = current.products.some((item) => item.id === row.id);
+      const previousId = typeof data["localId"] === "string" ? data["localId"] : row.id;
+      const exists = current.products.some((item) => item.id === previousId);
       return {
         ...current,
         catalogUpdatedAt: now,
         products: exists
-          ? current.products.map((item) => (item.id === row.id ? (row as never) : item))
+          ? current.products.map((item) => (item.id === previousId ? (row as never) : item))
           : [row as never, ...current.products],
       };
     });

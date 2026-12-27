@@ -71,6 +71,10 @@ function handleImageError(event: SyntheticEvent<HTMLImageElement>) {
   event.currentTarget.style.display = "none";
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
 function readKitEdits(): EditableKit[] {
   const fallback = initialKits.map((kit) => ({
     ...kit,
@@ -80,9 +84,8 @@ function readKitEdits(): EditableKit[] {
   }));
   if (typeof window === "undefined") return fallback;
   try {
-    const saved = JSON.parse(localStorage.getItem(KIT_EDIT_STORAGE_KEY) ?? "[]") as Array<
-      Partial<EditableKit>
-    >;
+    const parsed: unknown = JSON.parse(localStorage.getItem(KIT_EDIT_STORAGE_KEY) ?? "[]");
+    const saved = Array.isArray(parsed) ? parsed.filter(isRecord) : [];
     return fallback.map((kit) => {
       const edit = saved.find((item) => item.id === kit.id);
       return edit
@@ -322,15 +325,26 @@ export function KitReturnsCostsTable() {
   );
 }
 
+function readKitReviewStatuses(): Record<string, "accepted" | "rejected"> {
+  if (typeof window === "undefined") return {};
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(KIT_REVIEW_STORAGE_KEY) ?? "{}");
+    if (!isRecord(parsed)) return {};
+    return Object.fromEntries(
+      Object.entries(parsed).filter(
+        (entry): entry is [string, "accepted" | "rejected"] =>
+          entry[1] === "accepted" || entry[1] === "rejected",
+      ),
+    );
+  } catch {
+    return {};
+  }
+}
+
 export function KitReviewPanel() {
-  const [statuses, setStatuses] = useState<Record<string, "accepted" | "rejected">>(() => {
-    if (typeof window === "undefined") return {};
-    try {
-      return JSON.parse(localStorage.getItem(KIT_REVIEW_STORAGE_KEY) ?? "{}");
-    } catch {
-      return {};
-    }
-  });
+  const [statuses, setStatuses] = useState<Record<string, "accepted" | "rejected">>(
+    readKitReviewStatuses,
+  );
   const [editing, setEditing] = useState<ReviewSuggestion | null>(null);
 
   function saveStatus(id: string, status: "accepted" | "rejected") {

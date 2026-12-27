@@ -49,6 +49,19 @@ describe("autorização da vendedora", () => {
     expect(readSellerSession()).toBeNull();
   });
 
+  it("habilita o atalho em produção quando o Supabase não está configurado", async () => {
+    vi.stubEnv("MODE", "production");
+    vi.stubEnv("VITE_ALLOW_ISABELA_QUICK_LOGIN", "");
+    vi.stubEnv("VITE_SUPABASE_URL", "");
+    vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY", "");
+
+    expect(isIsabelaQuickLoginEnabled()).toBe(true);
+    const session = startIsabelaQuickLogin();
+    expect(session.isDevBypass).toBe(true);
+    await expect(readAuthorizedSellerSession()).resolves.toEqual(session);
+    expect(readPanelProfile()).toBe("Isabela");
+  });
+
   it("encerra um atalho local antigo quando o modo rápido é desligado", async () => {
     vi.stubEnv("VITE_ALLOW_ISABELA_QUICK_LOGIN", "true");
     startIsabelaQuickLogin();

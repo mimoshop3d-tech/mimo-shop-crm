@@ -274,6 +274,17 @@ export function formatMoney(value: number | null | undefined, currency = "BRL") 
   return new Intl.NumberFormat("pt-BR", { style: "currency", currency }).format(value);
 }
 
+export function catalogPriceLabel(product: {
+  is_b2b: boolean;
+  sale_price: number | string | null | undefined;
+}) {
+  if (product.is_b2b) return "Orçamento sob consulta";
+  if (typeof product.sale_price !== "number" || !Number.isFinite(product.sale_price)) {
+    return "Dados incompletos";
+  }
+  return formatMoney(product.sale_price);
+}
+
 export function formatDate(value: string | null | undefined) {
   if (!value) return "Não informado";
   const date = value.includes("T") ? new Date(value) : new Date(`${value}T12:00:00`);

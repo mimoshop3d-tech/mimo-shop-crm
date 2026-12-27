@@ -3,7 +3,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Mail } from "lucide-react";
 import { LovableMark } from "@lovable.dev/cloud-auth-js/react";
 import { z } from "zod";
-import { supabase } from "@/integrations/supabase/client";
+import { isSupabaseConfigured, supabase } from "@/integrations/supabase/client";
 import { Brand, GoogleMark } from "@/components/brand";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -47,6 +47,7 @@ function LoginPage() {
   const quickLoginEnabled = isIsabelaQuickLoginEnabled();
 
   useEffect(() => {
+    if (!isSupabaseConfigured()) return;
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, session) => {
@@ -72,6 +73,11 @@ function LoginPage() {
     setBusy(true);
     setMessage(undefined);
     setSuccess(undefined);
+    if (!isSupabaseConfigured()) {
+      setMessage("O acesso por e-mail precisa do Supabase. Use o atalho local da Isabela.");
+      setBusy(false);
+      return;
+    }
     try {
       const { error } = await supabase.auth.signInWithPassword({ email, password });
       if (error) {
@@ -116,6 +122,11 @@ function LoginPage() {
       setBusy(false);
       return;
     }
+    if (!isSupabaseConfigured()) {
+      setMessage("O acesso Google precisa do Supabase. Use o atalho local da Isabela.");
+      setBusy(false);
+      return;
+    }
     const { error } = await supabase.auth.signInWithOAuth({
       provider,
       options: { redirectTo: `${window.location.origin}/painel` },
@@ -131,6 +142,10 @@ function LoginPage() {
     setSuccess(undefined);
     if (!email.trim()) {
       setMessage("Preencha seu e-mail para receber o link de recuperação.");
+      return;
+    }
+    if (!isSupabaseConfigured()) {
+      setMessage("A recuperação por e-mail precisa do Supabase. Use o atalho local da Isabela.");
       return;
     }
     setBusy(true);

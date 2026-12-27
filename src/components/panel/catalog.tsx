@@ -36,7 +36,7 @@ import {
 } from "@/components/ui/select";
 import { AreaField, Field, FormError, NumberField, TextField } from "@/components/form-fields";
 import { Checkbox } from "@/components/ui/checkbox";
-import { localPanelActions, updatePanelData } from "@/lib/local-panel";
+import { localPanelActions, readPanelData, updatePanelData } from "@/lib/local-panel";
 import { initialKits } from "@/lib/initial-kits";
 import { initialProducts } from "@/lib/initial-products";
 import {
@@ -44,6 +44,7 @@ import {
   DEFAULT_CATALOG_TITLE,
   formatDate,
   formatMoney,
+  catalogPriceLabel,
   productImageKey,
   statusLabels,
   stringList,
@@ -64,6 +65,7 @@ import {
 import { PageHeader, StatusBadge, usePanelAccess, usePanelData, usePanelRefresh } from "./common";
 import { ReferenceLibrary } from "./reference-library";
 import { MonthPicker } from "./month-picker";
+import { uploadProductImage, upsertCatalogProduct } from "@/lib/catalogSync";
 
 type CatalogItem =
   | { key: string; product: Product; template?: never }
@@ -79,6 +81,7 @@ type FormState = {
   status: "idea" | "prototype" | "approved" | "published" | "paused" | "archived" | "draft";
   productType: "printed_3d";
   images: string[];
+  isB2b: boolean;
   material: string;
   color: string;
   filamentGrams: string;
@@ -120,6 +123,7 @@ const blank: FormState = {
   status: "idea",
   productType: "printed_3d",
   images: [],
+  isB2b: false,
   material: "",
   color: "",
   filamentGrams: "",
@@ -234,6 +238,7 @@ function fromProduct(product: Product, collections: string[]): FormState {
     status: product.status as FormState["status"],
     productType: "printed_3d",
     images: productImages(photos),
+    isB2b: product.is_b2b ?? false,
     material: product.material ?? "",
     color: product.color ?? "",
     filamentGrams: product.filament_grams?.toString() ?? "",
@@ -337,7 +342,7 @@ function catalogPrintHtml(data: PanelData, collections: string[], months: string
         <div class="product-info">
           <div class="product-heading">
             <h2>${escapeHtml(product.name)}</h2>
-            <strong>${product.sale_price == null ? "Sob consulta" : escapeHtml(formatMoney(product.sale_price))}</strong>
+            <strong>${escapeHtml(catalogPriceLabel(product))}</strong>
           </div>
           <p class="meta">${escapeHtml(product.category || "Sem linha")} · ${escapeHtml(collectionLabels[product.collection] ?? product.collection)} · ${escapeHtml(statusLabels[product.status] ?? product.status)}</p>
           <p>${escapeHtml(product.description || "Sem descrição.")}</p>
@@ -460,7 +465,39 @@ export function CatalogPage({
   }
 
   const save = useMutation({
-    mutationFn: localPanelActions.saveProduct,
+    mutationFn: async ({ data }: { data: Record<string, unknown> }) => {
+      const originalId = typeof data["id"] === "string" ? data["id"] : undefined;
+      const productId =
+        originalId && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(originalId)
+          ? originalId
+          : crypto.randomUUID();
+      const images = await Promise.all(
+        (Array.isArray(data["images"]) ? data["images"] : []).map(async (image) => {
+          if (typeof image !== "string" || !image.startsWith("data:image/")) return image;
+          const response = await fetch(image);
+          if (!response.ok) throw new Error("Não foi possível preparar a foto para envio.");
+          const file = await response.blob();
+          const extension = file.type.split("/")[1]?.replace(/[^a-z0-9]/gi, "") || "img";
+          return uploadProductImage(
+            new File([file], `produto-${crypto.randomUUID()}.${extension}`, { type: file.type }),
+          );
+        }),
+      );
+      setForm((current) =>
+        current.id === originalId ? { ...current, id: productId, images } : current,
+      );
+      await localPanelActions.saveProduct({
+        data: {
+          ...data,
+          id: productId,
+          ...(originalId ? { localId: originalId } : {}),
+          images,
+        },
+      });
+      const product = readPanelData().products.find((item) => item.id === productId);
+      if (!product) throw new Error("O produto salvo não foi encontrado no painel.");
+      await upsertCatalogProduct(product);
+    },
     onSuccess: async () => {
       closeEditor();
       await refresh();
@@ -752,6 +789,7 @@ export function CatalogPage({
         category: form.category,
         kind: form.kind,
         status: form.status,
+        isB2b: form.isB2b,
         productType: form.productType,
         images: [...form.images],
         material: form.material || null,
@@ -1006,10 +1044,7 @@ export function CatalogPage({
                           <div>
                             <p className="text-xs text-muted-foreground">Preço de venda</p>
                             <p className="font-bold">
-                              {item.product?.sale_price !== null &&
-                              item.product?.sale_price !== undefined
-                                ? formatMoney(item.product.sale_price)
-                                : "A definir"}
+                              {item.product ? catalogPriceLabel(item.product) : "Dados incompletos"}
                             </p>
                           </div>
                           {isTemplate && (
@@ -1304,6 +1339,15 @@ export function CatalogPage({
                         }))
                       }
                     />
+                    <label className="flex items-center gap-2 text-sm font-semibold">
+                      <Checkbox
+                        checked={form.isB2b}
+                        onCheckedChange={(checked) =>
+                          setForm({ ...form, isB2b: checked === true })
+                        }
+                      />
+                      Preço B2B: orçamento sob consulta
+                    </label>
                     {form.kind === "kit" && (
                       <TextField
                         label="Soma avulsa do kit (R$)"

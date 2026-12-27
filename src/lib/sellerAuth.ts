@@ -15,7 +15,11 @@ export function isIsabelaQuickLoginEnabled() {
     .toLowerCase();
   if (configured === "true") return true;
   if (configured === "false") return false;
-  return import.meta.env.DEV || import.meta.env.MODE === "preview";
+  return (
+    !isCustomerGoogleOAuthConfigured() ||
+    import.meta.env.DEV ||
+    import.meta.env.MODE === "preview"
+  );
 }
 
 export function isAuthorizedSellerEmail(value: string) {

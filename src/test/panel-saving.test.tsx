@@ -4,8 +4,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CatalogPage } from "@/components/panel/catalog";
 import { PrinterPlanCard } from "@/components/panel/asset-plans";
 import { EntrepreneursPage } from "@/components/panel/entrepreneurs";
+import { KitReturnsCostsTable, KitReviewPanel } from "@/components/kit-catalog";
 import { localPanelActions, readPanelData, resetLocalPanel } from "@/lib/local-panel";
 import { authorizeAdminSession } from "@/lib/local-session";
+
+vi.mock("@/lib/catalogSync", () => ({
+  uploadProductImage: vi.fn(async (file: File) => `https://images.example/${file.name}`),
+  upsertCatalogProduct: vi.fn(async (product: unknown) => product),
+}));
 
 describe("salvamento do painel da vendedora", () => {
   beforeEach(() => {
@@ -44,6 +50,21 @@ describe("salvamento do painel da vendedora", () => {
     expect(window.localStorage.getItem("mimo3d-panel-local-v1")).toContain("Mimos para sua marca");
   });
 
+  it("abre os componentes do painel com formatos inválidos no armazenamento dos kits", () => {
+    window.localStorage.setItem("mimo3d-kit-edits-v1", '{"unexpected":true}');
+    window.localStorage.setItem("mimo3d-kit-review-v1", "null");
+
+    render(
+      <>
+        <KitReturnsCostsTable />
+        <KitReviewPanel />
+      </>,
+    );
+
+    expect(screen.getByRole("table")).toBeInTheDocument();
+    expect(screen.getAllByText("Sugestão aprovada")).not.toHaveLength(0);
+  });
+
   it("abre o editor em uma página rolável e salva pelo botão destacado do topo", async () => {
     vi.spyOn(Date.prototype, "toISOString").mockReturnValue("2026-12-24T12:00:00.000Z");
     const queryClient = new QueryClient();
@@ -75,6 +96,10 @@ describe("salvamento do painel da vendedora", () => {
         readPanelData().products.some((product) => product.name === "Produto salvo pelo topo"),
       ).toBe(true);
     });
+    const { upsertCatalogProduct } = await import("@/lib/catalogSync");
+    expect(upsertCatalogProduct).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "Produto salvo pelo topo", id: expect.any(String) }),
+    );
     expect(await screen.findByText("Atualização: 24/12/2026")).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });

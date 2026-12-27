@@ -530,6 +530,7 @@ export type Database = {
           id: string
           image_url: string | null
           individual_price: number | null
+          is_b2b: boolean
           kind: string
           kit_contents: NonNullable<Json>
           manual_minutes: number | null
@@ -540,6 +541,7 @@ export type Database = {
           other_cost: number | null
           packaging_cost: number | null
           pending_tests: string | null
+          photo_urls: Json
           personalization_fields: NonNullable<Json>
           piece_count: number | null
           print_minutes: number | null
@@ -568,6 +570,7 @@ export type Database = {
           id?: string
           image_url?: string | null
           individual_price?: number | null
+          is_b2b?: boolean
           kind?: string
           kit_contents?: NonNullable<Json>
           manual_minutes?: number | null
@@ -578,6 +581,7 @@ export type Database = {
           other_cost?: number | null
           packaging_cost?: number | null
           pending_tests?: string | null
+          photo_urls?: Json
           personalization_fields?: NonNullable<Json>
           piece_count?: number | null
           print_minutes?: number | null
@@ -605,6 +609,7 @@ export type Database = {
           id?: string
           image_url?: string | null
           individual_price?: number | null
+          is_b2b?: boolean
           kind?: string
           kit_contents?: NonNullable<Json>
           manual_minutes?: number | null
@@ -615,6 +620,7 @@ export type Database = {
           other_cost?: number | null
           packaging_cost?: number | null
           pending_tests?: string | null
+          photo_urls?: Json
           personalization_fields?: NonNullable<Json>
           piece_count?: number | null
           print_minutes?: number | null

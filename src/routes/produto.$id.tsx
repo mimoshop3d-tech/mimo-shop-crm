@@ -3,9 +3,9 @@ import { ArrowLeft } from "lucide-react";
 import { ImageCarousel } from "@/components/image-carousel";
 import { Brand } from "@/components/brand";
 import { Button } from "@/components/ui/button";
-import { formatMoney } from "@/lib/business";
+import { catalogPriceLabel } from "@/lib/business";
 import { productImages } from "@/lib/media";
-import { usePanelData } from "@/components/panel/common";
+import { useCatalogProducts } from "@/lib/useCatalogProducts";
 
 export const Route = createFileRoute("/produto/$id")({
   ssr: false,
@@ -14,9 +14,24 @@ export const Route = createFileRoute("/produto/$id")({
 
 function PublicProductPage() {
   const { id } = Route.useParams();
-  const product = usePanelData().products.find(
-    (item) => item.id === id && item.status === "published",
-  );
+  const { products, isLoading, error } = useCatalogProducts();
+  const product = products.find((item) => item.id === id);
+
+  if (error) {
+    return (
+      <main role="alert" className="grid min-h-screen place-items-center bg-[#FDFDC9] px-4 text-[#3B2054]">
+        <p>{error}</p>
+      </main>
+    );
+  }
+
+  if (isLoading) {
+    return (
+      <main className="grid min-h-screen place-items-center bg-[#FDFDC9] px-4 text-[#3B2054]">
+        <p>Carregando produto...</p>
+      </main>
+    );
+  }
 
   if (!product) {
     return (
@@ -58,10 +73,9 @@ function PublicProductPage() {
           <h1 className="text-3xl font-extrabold sm:text-4xl">
             {product.name}
           </h1>
-          <p className="mt-4 text-2xl font-extrabold">
-            {product.sale_price == null
-              ? "Consulte disponibilidade"
-              : formatMoney(product.sale_price)}
+          <p className="mt-4 text-2xl font-extrabold">{catalogPriceLabel(product)}</p>
+          <p className="mt-3 text-sm text-[#3B2054]/70">
+            Imagem meramente ilustrativa. Cores e detalhes combinados com o cliente.
           </p>
           <p className="mt-6 whitespace-pre-line leading-relaxed text-[#3B2054]/80">
             {product.description}

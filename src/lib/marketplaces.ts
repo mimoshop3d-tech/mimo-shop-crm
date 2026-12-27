@@ -14,10 +14,33 @@ export type MarketplaceEntry = {
 
 const KEY = "mimo3d-marketplace-entries-v1";
 
+function isMarketplaceEntry(value: unknown): value is MarketplaceEntry {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const entry = value as Record<string, unknown>;
+  return (
+    typeof entry.id === "string" &&
+    ["Mercado Livre", "Shopee", "TikTok Shop"].includes(String(entry.channel)) &&
+    typeof entry.order_date === "string" &&
+    typeof entry.order_number === "string" &&
+    typeof entry.gross_revenue === "number" &&
+    Number.isFinite(entry.gross_revenue) &&
+    (entry.fee_percentage === null ||
+      (typeof entry.fee_percentage === "number" && Number.isFinite(entry.fee_percentage))) &&
+    (entry.fixed_fee === null ||
+      (typeof entry.fixed_fee === "number" && Number.isFinite(entry.fixed_fee))) &&
+    typeof entry.shipping === "number" &&
+    Number.isFinite(entry.shipping) &&
+    typeof entry.production_cost === "number" &&
+    Number.isFinite(entry.production_cost) &&
+    (entry.plan === null || entry.plan === "Clássico" || entry.plan === "Premium")
+  );
+}
+
 export function readMarketplaceEntries(): MarketplaceEntry[] {
   if (typeof window === "undefined") return [];
   try {
-    return JSON.parse(localStorage.getItem(KEY) ?? "[]") as MarketplaceEntry[];
+    const saved: unknown = JSON.parse(localStorage.getItem(KEY) ?? "[]");
+    return Array.isArray(saved) ? saved.filter(isMarketplaceEntry) : [];
   } catch {
     return [];
   }

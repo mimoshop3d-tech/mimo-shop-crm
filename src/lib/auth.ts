@@ -1,3 +1,5 @@
+import { isSupabaseConfigured } from "@/integrations/supabase/client";
+
 type StoredCredential = {
   email: string;
   cpf: string;
@@ -102,9 +104,7 @@ export async function authenticateLocalCredentials(identifier: string, password:
 }
 
 export function isCustomerGoogleOAuthConfigured() {
-  return Boolean(
-    import.meta.env.VITE_SUPABASE_URL && import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
-  );
+  return isSupabaseConfigured();
 }
 
 export async function startCustomerGoogleOAuth() {

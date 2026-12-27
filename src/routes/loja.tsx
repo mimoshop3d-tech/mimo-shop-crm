@@ -1,9 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { ImageCarousel } from "@/components/image-carousel";
 import { Brand } from "@/components/brand";
-import { formatMoney, type Product } from "@/lib/business";
+import { catalogPriceLabel } from "@/lib/business";
 import { productImages } from "@/lib/media";
 import { usePanelData } from "@/components/panel/common";
+import { useCatalogProducts } from "@/lib/useCatalogProducts";
 
 export const Route = createFileRoute("/loja")({
   ssr: false,
@@ -19,17 +20,15 @@ export const Route = createFileRoute("/loja")({
   component: PublicStorePage,
 });
 
-function publicCollection(product: Product) {
+function publicCollection(product: ReturnType<typeof useCatalogProducts>["products"][number]) {
   if (product.category === "Escolar") return "Kit Volta às Aulas";
   if (product.category === "Pet") return "Linha Pet";
   return product.category || "Avulsos";
 }
 
 function PublicStorePage() {
-  const { products, storefront } = usePanelData();
-  const published = products.filter(
-    (product) => product.status === "published",
-  );
+  const { storefront } = usePanelData();
+  const { products: published, isLoading, error } = useCatalogProducts();
   const groups = [...new Set(published.map(publicCollection))];
 
   return (
@@ -60,7 +59,15 @@ function PublicStorePage() {
             <p className="mt-2 max-w-2xl">{storefront.intro_text}</p>
           )}
         </section>
-        {published.length === 0 ? (
+        {error ? (
+          <p role="alert" className="rounded-2xl border border-[#C69FD5]/40 bg-white/70 p-8 text-center">
+            {error}
+          </p>
+        ) : isLoading ? (
+          <p className="rounded-2xl border border-[#C69FD5]/40 bg-white/70 p-8 text-center">
+            Carregando produtos...
+          </p>
+        ) : published.length === 0 ? (
           <p className="rounded-2xl border border-[#C69FD5]/40 bg-white/70 p-8 text-center">
             A vitrine está sendo preparada. Volte em breve!
           </p>
@@ -98,10 +105,9 @@ function PublicStorePage() {
                           <p className="mt-2 line-clamp-3 min-h-14 text-sm text-[#3B2054]/75">
                             {product.description}
                           </p>
-                          <p className="mt-3 font-bold">
-                            {product.sale_price == null
-                              ? "Consulte disponibilidade"
-                              : formatMoney(product.sale_price)}
+                          <p className="mt-3 font-bold">{catalogPriceLabel(product)}</p>
+                          <p className="mt-2 text-xs text-[#3B2054]/70">
+                            Imagem meramente ilustrativa. Cores e detalhes combinados com o cliente.
                           </p>
                           <a
                             href={`/produto/${encodeURIComponent(product.id)}`}
