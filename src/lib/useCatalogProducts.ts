@@ -1,15 +1,34 @@
 import { useEffect, useState } from "react";
 import {
   listCatalogProducts,
+  CATALOG_UPDATED_EVENT,
   type PublicCatalogProduct,
 } from "@/lib/catalogSync";
-import {
-  isCatalogSupabaseConfigured,
-  supabase,
-} from "@/lib/supabase";
+import type { Product } from "@/lib/business";
+import { isCatalogSupabaseConfigured, supabase } from "@/lib/supabase";
 
-export function useCatalogProducts() {
-  const [products, setProducts] = useState<PublicCatalogProduct[]>([]);
+type CatalogProductsResult<IncludeUnpublished extends boolean> = {
+  products: IncludeUnpublished extends true
+    ? Product[]
+    : PublicCatalogProduct[];
+  isLoading: boolean;
+  error: string | undefined;
+};
+
+export function useCatalogProducts(options: {
+  includeUnpublished: true;
+}): CatalogProductsResult<true>;
+export function useCatalogProducts(options?: {
+  includeUnpublished?: false;
+}): CatalogProductsResult<false>;
+export function useCatalogProducts({
+  includeUnpublished = false,
+}: {
+  includeUnpublished?: boolean;
+} = {}): CatalogProductsResult<boolean> {
+  const [products, setProducts] = useState<Product[] | PublicCatalogProduct[]>(
+    [],
+  );
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string>();
 
@@ -20,7 +39,9 @@ export function useCatalogProducts() {
     async function refresh() {
       const currentRequest = ++requestNumber;
       try {
-        const nextProducts = await listCatalogProducts();
+        const nextProducts = includeUnpublished
+          ? await listCatalogProducts({ includeUnpublished: true })
+          : await listCatalogProducts();
         if (active && currentRequest === requestNumber) {
           setProducts(nextProducts);
           setError(undefined);
@@ -38,18 +59,27 @@ export function useCatalogProducts() {
       }
     }
 
+    window.addEventListener(CATALOG_UPDATED_EVENT, refresh);
+    const refreshVisibleTab = () => {
+      if (document.visibilityState === "visible") void refresh();
+    };
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refreshVisibleTab);
     void refresh();
     if (!isCatalogSupabaseConfigured) {
       return () => {
         active = false;
+        window.removeEventListener(CATALOG_UPDATED_EVENT, refresh);
+        window.removeEventListener("focus", refresh);
+        document.removeEventListener("visibilitychange", refreshVisibleTab);
       };
     }
 
     const channel = supabase
-      .channel("products-changes")
+      .channel("catalog-items-changes")
       .on(
         "postgres_changes",
-        { event: "*", schema: "public", table: "products" },
+        { event: "*", schema: "public", table: "catalog_items" },
         () => void refresh(),
       )
       .subscribe((_status, subscriptionError) => {
@@ -62,9 +92,12 @@ export function useCatalogProducts() {
 
     return () => {
       active = false;
+      window.removeEventListener(CATALOG_UPDATED_EVENT, refresh);
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refreshVisibleTab);
       void supabase.removeChannel(channel);
     };
-  }, []);
+  }, [includeUnpublished]);
 
   return { products, isLoading, error };
 }

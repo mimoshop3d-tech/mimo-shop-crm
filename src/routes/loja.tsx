@@ -109,6 +109,11 @@ function PublicStorePage() {
                           <p className="mt-2 text-xs text-[#3B2054]/70">
                             Imagem meramente ilustrativa. Cores e detalhes combinados com o cliente.
                           </p>
+                          {product.is_b2b && (
+                            <p className="mt-2 text-xs text-[#3B2054]/70">
+                              Arte e amostra devem ser aprovadas antes do início da produção.
+                            </p>
+                          )}
                           <a
                             href={`/produto/${encodeURIComponent(product.id)}`}
                             className="mt-4 inline-flex rounded-xl bg-[#3B2054] px-4 py-2.5 text-sm font-bold text-white hover:bg-[#3B2054]/90"

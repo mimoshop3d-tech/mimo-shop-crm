@@ -34,11 +34,12 @@ export function Field({
 export function TextField({
   label,
   hint,
+  className,
   ...props
 }: React.InputHTMLAttributes<HTMLInputElement> & { label: string; hint?: string | undefined }) {
   return (
     <Field label={label} hint={hint}>
-      <Input {...props} className="min-h-11 bg-card" />
+      <Input {...props} className={cn("min-h-11 bg-card", className)} />
     </Field>
   );
 }
@@ -46,6 +47,7 @@ export function TextField({
 export function AreaField({
   label,
   hint,
+  className,
   ...props
 }: React.TextareaHTMLAttributes<HTMLTextAreaElement> & {
   label: string;
@@ -53,7 +55,7 @@ export function AreaField({
 }) {
   return (
     <Field label={label} hint={hint}>
-      <Textarea {...props} className="min-h-24 bg-card" />
+      <Textarea {...props} className={cn("min-h-24 bg-card", className)} />
     </Field>
   );
 }

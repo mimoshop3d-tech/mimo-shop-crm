@@ -4,20 +4,32 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CatalogPage } from "@/components/panel/catalog";
 import { PrinterPlanCard } from "@/components/panel/asset-plans";
 import { EntrepreneursPage } from "@/components/panel/entrepreneurs";
+import { CatalogSyncNotice } from "@/components/panel/common";
 import { KitReturnsCostsTable, KitReviewPanel } from "@/components/kit-catalog";
 import { localPanelActions, readPanelData, resetLocalPanel } from "@/lib/local-panel";
 import { authorizeAdminSession } from "@/lib/local-session";
 
 vi.mock("@/lib/catalogSync", () => ({
+  CATALOG_SYNC_ERROR_EVENT: "mimo:catalog-sync-error",
+  CATALOG_SYNC_SUCCESS_EVENT: "mimo:catalog-sync-success",
+  CATALOG_UPDATED_EVENT: "mimo:catalog-updated",
+  ensureCatalogImageUrl: vi.fn(async (image: string) => image),
+  loadCatalogLayout: vi.fn(async () => null),
+  saveCatalogProducts: vi.fn(async () => []),
+  saveCatalogLayout: vi.fn(async () => {}),
+  listCatalogProducts: vi.fn(async () => []),
   uploadProductImage: vi.fn(async (file: File) => `https://images.example/${file.name}`),
   upsertCatalogProduct: vi.fn(async (product: unknown) => product),
+  syncCatalogProduct: vi.fn(async (product: unknown) => product),
 }));
 
 describe("salvamento do painel da vendedora", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     window.localStorage.clear();
     authorizeAdminSession();
     resetLocalPanel();
+    const { listCatalogProducts } = await import("@/lib/catalogSync");
+    vi.mocked(listCatalogProducts).mockImplementation(async () => readPanelData().products);
     vi.stubGlobal(
       "ResizeObserver",
       class {
@@ -50,6 +62,20 @@ describe("salvamento do painel da vendedora", () => {
     expect(window.localStorage.getItem("mimo3d-panel-local-v1")).toContain("Mimos para sua marca");
   });
 
+  it("exibe a mensagem real de erro da sincronização do catálogo", async () => {
+    render(<CatalogSyncNotice />);
+
+    window.dispatchEvent(
+      new CustomEvent("mimo:catalog-sync-error", {
+        detail: { message: "row-level security policy bloqueou o upsert" },
+      }),
+    );
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "row-level security policy bloqueou o upsert",
+    );
+  });
+
   it("abre os componentes do painel com formatos inválidos no armazenamento dos kits", () => {
     window.localStorage.setItem("mimo3d-kit-edits-v1", '{"unexpected":true}');
     window.localStorage.setItem("mimo3d-kit-review-v1", "null");
@@ -74,7 +100,7 @@ describe("salvamento do painel da vendedora", () => {
       </QueryClientProvider>,
     );
 
-    fireEvent.click(screen.getAllByRole("button", { name: "Salvar mudanças" })[0]!);
+    fireEvent.click(screen.getByRole("button", { name: "Salvar tudo" }));
     expect(await screen.findByText("Atualização: 24/12/2026")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /Novo produto ou kit/ }));
@@ -96,12 +122,40 @@ describe("salvamento do painel da vendedora", () => {
         readPanelData().products.some((product) => product.name === "Produto salvo pelo topo"),
       ).toBe(true);
     });
-    const { upsertCatalogProduct } = await import("@/lib/catalogSync");
-    expect(upsertCatalogProduct).toHaveBeenCalledWith(
+    const { syncCatalogProduct } = await import("@/lib/catalogSync");
+    expect(syncCatalogProduct).toHaveBeenCalledWith(
       expect.objectContaining({ name: "Produto salvo pelo topo", id: expect.any(String) }),
     );
     expect(await screen.findByText("Atualização: 24/12/2026")).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("não altera o espelho local quando a gravação no Supabase falha", async () => {
+    const { syncCatalogProduct } = await import("@/lib/catalogSync");
+    vi.mocked(syncCatalogProduct).mockRejectedValueOnce(
+      new Error("Falha de gravação no Supabase"),
+    );
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <CatalogPage collection="all" status="all" onFilters={() => {}} />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Novo produto ou kit/ }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.change(dialog.querySelector("input")!, {
+      target: { value: "Item sem gravação remota" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Salvar mudanças" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Falha de gravação no Supabase",
+    );
+    expect(
+      readPanelData().products.some(
+        (item) => item.name === "Item sem gravação remota",
+      ),
+    ).toBe(false);
   });
 
   it("fecha o editor e descarta alterações que não foram salvas", async () => {
@@ -193,9 +247,9 @@ describe("salvamento do painel da vendedora", () => {
         <CatalogPage collection="all" status="all" onFilters={() => {}} />
       </QueryClientProvider>,
     );
-    const card = screen
-      .getByRole("heading", { name: "Produto com preço formatado" })
-      .closest("article")!;
+    const card = (
+      await screen.findByRole("heading", { name: "Produto com preço formatado" })
+    ).closest("article")!;
     fireEvent.click(within(card).getByRole("button", { name: "Editar" }));
     expect(screen.getByText("Largura (cm)").parentElement!.querySelector("input")).toHaveValue(10);
     expect(screen.getByText("Altura (cm)").parentElement!.querySelector("input")).toHaveValue(20);
@@ -250,6 +304,19 @@ describe("salvamento do painel da vendedora", () => {
       expect(saved?.images).toHaveLength(2);
       expect(saved?.image).toBe(saved?.images?.[0]);
     });
+    expect(
+      readPanelData().products.find((product) => product.category === "Empreendedores"),
+    ).toMatchObject({
+      is_b2b: true,
+      sale_price: null,
+      usage_limits: "Orçamento sob consulta.",
+      safety_notes: "Arte e amostra devem ser aprovadas antes do início da produção.",
+      pending_tests: "Imagens meramente ilustrativas.",
+    });
+    const { syncCatalogProduct } = await import("@/lib/catalogSync");
+    expect(syncCatalogProduct).toHaveBeenCalledWith(
+      expect.objectContaining({ category: "Empreendedores", is_b2b: true }),
+    );
   });
 
   it("abre o registro de parcela sem sinal de mais duplicado e sincroniza o mês escolhido", async () => {

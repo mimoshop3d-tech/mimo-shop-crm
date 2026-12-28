@@ -77,6 +77,11 @@ function PublicProductPage() {
           <p className="mt-3 text-sm text-[#3B2054]/70">
             Imagem meramente ilustrativa. Cores e detalhes combinados com o cliente.
           </p>
+          {product.is_b2b && (
+            <p className="mt-2 text-sm text-[#3B2054]/70">
+              Arte e amostra devem ser aprovadas antes do início da produção.
+            </p>
+          )}
           <p className="mt-6 whitespace-pre-line leading-relaxed text-[#3B2054]/80">
             {product.description}
           </p>

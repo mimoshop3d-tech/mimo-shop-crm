@@ -391,6 +391,7 @@ export const localPanelActions = {
         category: data["category"],
         kind: data["kind"],
         status: data["status"],
+        home_slot: (data["homeSlot"] as string) || null,
         is_b2b: data["isB2b"] === true,
         product_type: "printed_3d",
         image_url: (Array.isArray(data["images"]) ? data["images"][0] : data["imageUrl"]) || null,

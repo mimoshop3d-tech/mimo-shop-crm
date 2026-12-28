@@ -14,6 +14,51 @@ export type Database = {
   }
   public: {
     Tables: {
+      catalog_items: {
+        Row: {
+          collection: string
+          description: string
+          home_slot: string | null
+          id: string
+          is_active: boolean
+          images: Json
+          item_type: string
+          name: string
+          price: number | null
+          sort_order: number
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          collection: string
+          description?: string
+          home_slot?: string | null
+          id?: string
+          is_active?: boolean
+          images?: Json
+          item_type: string
+          name: string
+          price?: number | null
+          sort_order?: number
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          collection?: string
+          description?: string
+          home_slot?: string | null
+          id?: string
+          is_active?: boolean
+          images?: Json
+          item_type?: string
+          name?: string
+          price?: number | null
+          sort_order?: number
+          status?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       app_settings: {
         Row: {
           created_at: string
@@ -669,6 +714,27 @@ export type Database = {
           display_name?: string | null
           id?: string
           preferences?: NonNullable<Json>
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      site_layout: {
+        Row: {
+          collections: Json
+          home_highlights: Json
+          id: string
+          updated_at: string
+        }
+        Insert: {
+          collections?: Json
+          home_highlights?: Json
+          id: string
+          updated_at?: string
+        }
+        Update: {
+          collections?: Json
+          home_highlights?: Json
+          id?: string
           updated_at?: string
         }
         Relationships: []

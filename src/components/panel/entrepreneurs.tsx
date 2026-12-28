@@ -1,12 +1,21 @@
 import { useEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
-import { CalendarDays, ExternalLink, Plus, Trash2 } from "lucide-react";
+import { CalendarDays, ExternalLink, ImagePlus, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { AreaField, Field, TextField } from "@/components/form-fields";
 import { Button } from "@/components/ui/button";
 import { defaultEntrepreneursContent, formatDate } from "@/lib/business";
 import { applyMediaFallback, clipboardImageFiles, mediaSource, readImageFiles } from "@/lib/media";
-import { localPanelActions } from "@/lib/local-panel";
-import { PageHeader, PanelSection, usePanelAccess, usePanelData } from "./common";
+import { localPanelActions, readPanelData } from "@/lib/local-panel";
+import { isCatalogSupabaseConfigured } from "@/lib/supabase";
+import { syncCatalogProduct, uploadProductImage } from "@/lib/catalogSync";
+import {
+  CatalogSyncNotice,
+  PageHeader,
+  PanelSection,
+  usePanelAccess,
+  usePanelData,
+} from "./common";
+import type { Product } from "@/lib/business";
 import {
   Dialog,
   DialogContent,
@@ -39,6 +48,23 @@ function itemImages(item: EntrepreneursContent["items"][number]) {
   return item.images?.length ? item.images : item.image ? [item.image] : [];
 }
 
+async function uploadCatalogImages(images: string[], prefix: string) {
+  return Promise.all(
+    images.map(async (image) => {
+      if (!image.startsWith("data:image/")) return image;
+      const response = await fetch(image);
+      if (!response.ok) throw new Error("Não foi possível preparar a foto para envio.");
+      const file = await response.blob();
+      const extension = file.type.split("/")[1]?.replace(/[^a-z0-9]/gi, "") || "img";
+      return uploadProductImage(
+        new File([file], `${prefix}-${crypto.randomUUID()}.${extension}`, {
+          type: file.type,
+        }),
+      );
+    }),
+  );
+}
+
 function imageLabel(path: string) {
   const name =
     path
@@ -51,7 +77,15 @@ function imageLabel(path: string) {
     .trim();
 }
 
-export function EntrepreneursPage() {
+export function EntrepreneursPage({
+  catalogProducts,
+  catalogLoading = false,
+  catalogError,
+}: {
+  catalogProducts?: Product[];
+  catalogLoading?: boolean;
+  catalogError?: string | undefined;
+} = {}) {
   const data = usePanelData();
   const { canEdit } = usePanelAccess();
   const [content, setContent] = useState<EntrepreneursContent>(
@@ -59,6 +93,7 @@ export function EntrepreneursPage() {
   );
   const [previewOpen, setPreviewOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [savingItem, setSavingItem] = useState<number | null>(null);
   const draggedPhotos = useRef(new Map<number, number>());
   const hasPendingChanges =
     JSON.stringify(content) !==
@@ -67,6 +102,45 @@ export function EntrepreneursPage() {
   useEffect(() => {
     setContent(data.entrepreneursContent ?? defaultEntrepreneursContent);
   }, [data.entrepreneursContent]);
+
+  useEffect(() => {
+    if (
+      !isCatalogSupabaseConfigured ||
+      catalogLoading ||
+      catalogError ||
+      !catalogProducts
+    )
+      return;
+    setContent((current) => ({
+      ...current,
+      items: catalogProducts
+        .filter(
+          (product) =>
+            product.category === "Empreendedores" &&
+            product.is_b2b &&
+            product.status !== "deleted",
+        )
+        .map((product) => {
+          const existing = current.items.find(
+            (item) =>
+              item.catalogProductId === product.id || item.name === product.name,
+          );
+          const images = [
+            ...(product.image_url ? [product.image_url] : []),
+            ...(product.photo_urls ?? []),
+          ];
+          return {
+            ...existing,
+            name: product.name,
+            image: images[0] ?? "",
+            images,
+            catalogProductId: product.id,
+            description: product.description,
+            buttonText: existing?.buttonText ?? "Quero conversar",
+          };
+        }),
+    }));
+  }, [catalogError, catalogLoading, catalogProducts]);
 
   function update<K extends keyof EntrepreneursContent>(key: K, value: EntrepreneursContent[K]) {
     setContent((current) => ({ ...current, [key]: value }));
@@ -81,6 +155,104 @@ export function EntrepreneursPage() {
       toast.error(
         uploadError instanceof Error ? uploadError.message : "Não foi possível carregar as fotos.",
       );
+    }
+  }
+
+  async function replaceCover(index: number, files: FileList | File[]) {
+    if (files.length === 0) return;
+    try {
+      const nextImages = await readImageFiles([files[0]!]);
+      setContent((current) => {
+        const items = [...current.items];
+        const item = items[index];
+        if (!item || !nextImages[0]) return current;
+        const images = [nextImages[0], ...itemImages(item).slice(1)];
+        items[index] = { ...item, image: images[0]!, images };
+        return { ...current, items };
+      });
+    } catch (uploadError) {
+      toast.error(
+        uploadError instanceof Error ? uploadError.message : "Não foi possível trocar a capa.",
+      );
+    }
+  }
+
+  async function saveCatalogSuggestion(item: EntrepreneursContent["items"][number]) {
+    const images = itemImages(item);
+    if (!item.name.trim() || images.length === 0) {
+      throw new Error("Preencha o nome e adicione uma foto para salvar o item.");
+    }
+    const products =
+      isCatalogSupabaseConfigured && catalogProducts
+        ? catalogProducts
+        : readPanelData().products;
+    const matchesItem = (product: Product) =>
+      product.id === item.catalogProductId ||
+      (product.category === "Empreendedores" &&
+        product.is_b2b &&
+        product.name === item.name.trim());
+    const existing =
+      products.find(matchesItem) ??
+      readPanelData().products.find(matchesItem);
+    const isUuid = (value: string) =>
+      /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(value);
+    const id = existing && isUuid(existing.id) ? existing.id : crypto.randomUUID();
+    const savedImages = await uploadCatalogImages(images, "empreendedor");
+    await localPanelActions.saveProduct({
+      data: {
+        id,
+        ...(existing && existing.id !== id ? { localId: existing.id } : {}),
+        name: item.name.trim(),
+        description: item.description.trim(),
+        collection: "VOLTA ÀS AULAS",
+        category: "Empreendedores",
+        kind: "product",
+        status: existing?.status ?? "idea",
+        productType: "printed_3d",
+        images: savedImages,
+        isB2b: true,
+        salePrice: null,
+        individualPrice: null,
+        variations: [],
+        personalizationFields: [],
+        usageLimits: "Orçamento sob consulta.",
+        safetyNotes: "Arte e amostra devem ser aprovadas antes do início da produção.",
+        pendingTests: "Imagens meramente ilustrativas.",
+        mimoDisclaimers: { customizable: true, illustrative: true },
+      },
+    });
+    const product = readPanelData().products.find((savedProduct) => savedProduct.id === id);
+    if (!product) throw new Error("O item B2B salvo não foi encontrado no catálogo.");
+    await syncCatalogProduct(product);
+    return {
+      ...item,
+      image: savedImages[0] ?? "",
+      images: savedImages,
+      catalogProductId: id,
+    };
+  }
+
+  async function saveItem(index: number) {
+    const item = content.items[index];
+    if (!item) return;
+    setSavingItem(index);
+    try {
+      const savedItem = await saveCatalogSuggestion(item);
+      const persisted = readPanelData().entrepreneursContent ?? defaultEntrepreneursContent;
+      const items = [...persisted.items];
+      items[index] = savedItem;
+      const nextContent = { ...persisted, items };
+      await localPanelActions.saveEntrepreneursContent({ data: nextContent });
+      setContent((current) => {
+        const currentItems = [...current.items];
+        currentItems[index] = savedItem;
+        return { ...current, items: currentItems };
+      });
+      toast.success("Item salvo.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível salvar o item.");
+    } finally {
+      setSavingItem(null);
     }
   }
 
@@ -127,7 +299,16 @@ export function EntrepreneursPage() {
       if (content.whatsappNumber.trim() && content.whatsappNumber.replace(/\D/g, "").length < 10) {
         throw new Error("Informe um WhatsApp com DDD ou deixe o campo em branco.");
       }
-      await localPanelActions.saveEntrepreneursContent({ data: content });
+      const heroImages = await uploadCatalogImages(content.heroImages, "empreendedor-hero");
+      const items: EntrepreneursContent["items"] = [];
+      for (let index = 0; index < content.items.length; index += 1) {
+        const item = content.items[index];
+        if (!item) continue;
+        items.push(await saveCatalogSuggestion(item));
+      }
+      const nextContent = { ...content, heroImages, items };
+      await localPanelActions.saveEntrepreneursContent({ data: nextContent });
+      setContent(nextContent);
       toast.success("Vitrine de Empreendedores salva.");
       return true;
     } catch (error) {
@@ -183,6 +364,7 @@ export function EntrepreneursPage() {
           </div>
         }
       />
+      <CatalogSyncNotice loadError={catalogError} />
       {!canEdit && (
         <p className="mb-5 rounded-2xl border border-[#3B2054]/15 bg-[#C69FD5]/30 p-4 text-sm font-semibold">
           Modo somente leitura. Entre como Isabela para alterar a vitrine de Empreendedores.
@@ -339,19 +521,42 @@ export function EntrepreneursPage() {
               ))}
               {content.items.map((item, index) => {
                 const images = itemImages(item);
+                const persistedItem = (
+                  data.entrepreneursContent ?? defaultEntrepreneursContent
+                ).items[index];
+                const isIncomplete = !item.name.trim() || images.length === 0;
+                const hasItemChanges = JSON.stringify(item) !== JSON.stringify(persistedItem);
+                const itemStatus = isIncomplete
+                  ? "Dados incompletos"
+                  : hasItemChanges
+                    ? "Alterações pendentes"
+                    : "Salvo";
                 return (
                   <article
-                    className="grid content-start gap-4 rounded-2xl border border-[#C69FD5]/40 bg-white/65 p-4 shadow-sm"
+                    className="flex flex-col gap-4 rounded-2xl border border-[#E6E0EE] bg-white p-4 shadow-sm"
                     key={`item-${index}`}
                   >
-                    <div>
-                      <p className="text-xs font-bold uppercase tracking-wide text-[#714D89]">
-                        Sugestão B2B {index + 1}
-                      </p>
-                      <h3 className="mt-1 font-extrabold">Kit ou ideia para negócios</h3>
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <span className="rounded-full bg-[#C69FD5]/30 px-3 py-1 text-xs font-bold text-[#3B2054]">
+                        B2B
+                      </span>
+                      <div className="flex items-center gap-2 text-sm font-semibold text-[#3B2054]">
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-label={`Orçamento sob consulta para ${item.name}`}
+                          aria-checked="true"
+                          disabled
+                          className="relative h-6 w-11 rounded-full bg-[#3B2054] opacity-100"
+                        >
+                          <span className="absolute right-1 top-1 size-4 rounded-full bg-white" />
+                        </button>
+                        <span>Orçamento sob consulta</span>
+                      </div>
                     </div>
                     <TextField
-                      label="Nome do kit ou sugestão"
+                      className="rounded-xl border-[#E6E0EE] bg-white"
+                      label="Nome do item"
                       value={item.name}
                       onChange={(event) => {
                         const items = [...content.items];
@@ -360,6 +565,7 @@ export function EntrepreneursPage() {
                       }}
                     />
                     <AreaField
+                      className="min-h-24 rounded-xl border-[#E6E0EE] bg-white"
                       label="Resumo"
                       value={item.description}
                       onChange={(event) => {
@@ -368,20 +574,10 @@ export function EntrepreneursPage() {
                         update("items", items);
                       }}
                     />
-                    <TextField
-                      label="Faixa ou condição"
-                      placeholder="Ex.: orçamento sob consulta"
-                      value={item.priceRange ?? ""}
-                      onChange={(event) => {
-                        const items = [...content.items];
-                        items[index] = { ...item, priceRange: event.target.value };
-                        update("items", items);
-                      }}
-                    />
                     <div
                       data-item-gallery
                       tabIndex={0}
-                      className="grid gap-3 rounded-xl border-2 border-dashed border-[#3B2054]/25 p-3 outline-none focus:ring-2 focus:ring-[#3B2054]"
+                      className="grid gap-3 rounded-2xl border border-[#E6E0EE] bg-[#FAF9FC] p-3 outline-none focus:ring-2 focus:ring-[#3B2054]"
                       onPaste={(event) => {
                         const files = clipboardImageFiles(event.clipboardData);
                         if (files.length > 0) {
@@ -395,36 +591,71 @@ export function EntrepreneursPage() {
                         void addItemImages(index, event.dataTransfer.files);
                       }}
                     >
-                      <span className="text-sm font-semibold">
-                        Galeria de fotos · arraste, cole ou selecione várias. Arraste as miniaturas
-                        para reordenar e escolher a capa.
-                      </span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        multiple
-                        aria-label={`Enviar foto para ${item.name}`}
-                        onChange={(event) => {
-                          if (event.currentTarget.files?.length)
-                            void addItemImages(index, event.currentTarget.files);
-                          event.currentTarget.value = "";
-                        }}
-                      />
-                      {images.length > 0 ? (
-                        <div className="grid grid-cols-2 gap-2">
+                      <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+                        <div className="relative overflow-hidden rounded-xl border border-[#E6E0EE] bg-white">
+                          {images[0] ? (
+                            <img
+                              src={mediaSource(images[0])}
+                              alt={`Capa de ${item.name}`}
+                              className="aspect-[16/9] w-full object-cover"
+                              onError={applyMediaFallback}
+                            />
+                          ) : (
+                            <div className="grid aspect-[16/9] place-items-center text-sm text-muted-foreground">
+                              Adicione uma capa
+                            </div>
+                          )}
+                          <label className="absolute bottom-3 left-3 inline-flex min-h-9 cursor-pointer items-center rounded-lg bg-[#3B2054] px-3 text-xs font-bold text-white">
+                            Trocar capa
+                            <input
+                              className="sr-only"
+                              type="file"
+                              accept="image/*"
+                              aria-label={`Trocar capa de ${item.name}`}
+                              onChange={(event) => {
+                                if (event.currentTarget.files?.length)
+                                  void replaceCover(index, event.currentTarget.files);
+                                event.currentTarget.value = "";
+                              }}
+                            />
+                          </label>
+                        </div>
+                        <div className="flex flex-wrap gap-2 sm:flex-col">
+                          <label className="inline-flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-xl border border-[#E6E0EE] bg-white px-3 text-sm font-semibold text-[#3B2054]">
+                            <ImagePlus className="size-4" />
+                            + Adicionar fotos
+                            <input
+                              className="sr-only"
+                              type="file"
+                              accept="image/*"
+                              multiple
+                              aria-label={`Enviar foto para ${item.name}`}
+                              onChange={(event) => {
+                                if (event.currentTarget.files?.length)
+                                  void addItemImages(index, event.currentTarget.files);
+                                event.currentTarget.value = "";
+                              }}
+                            />
+                          </label>
+                          <p
+                            className="text-xs text-muted-foreground"
+                            title="Arraste fotos para cá ou cole da área de transferência. A primeira miniatura é a capa."
+                          >
+                            Fotos · dicas ⓘ
+                          </p>
+                        </div>
+                      </div>
+                      {images.length > 0 && (
+                        <div className="flex flex-wrap gap-2">
                           {images.map((image, photoIndex) => (
                             <div
                               key={`${image.slice(0, 60)}-${photoIndex}`}
-                              className="relative"
+                              className="relative size-14"
                               draggable
-                              onDragStart={(event) => {
-                                event.stopPropagation();
-                                draggedPhotos.current.set(index, photoIndex);
-                              }}
+                              onDragStart={() => draggedPhotos.current.set(index, photoIndex)}
                               onDragOver={(event) => event.preventDefault()}
                               onDrop={(event) => {
                                 event.preventDefault();
-                                event.stopPropagation();
                                 const from = draggedPhotos.current.get(index);
                                 if (from !== undefined) reorderItemImage(index, from, photoIndex);
                                 draggedPhotos.current.delete(index);
@@ -432,18 +663,15 @@ export function EntrepreneursPage() {
                             >
                               <img
                                 src={mediaSource(image)}
-                                alt={`Foto ${photoIndex + 1} de ${item.name}`}
-                                className="aspect-square w-full rounded-lg object-cover"
+                                alt={`${photoIndex === 0 ? "Capa" : `Foto ${photoIndex + 1}`} de ${item.name}`}
+                                className="size-14 rounded-lg border border-[#E6E0EE] object-cover"
                                 onError={applyMediaFallback}
                               />
-                              <span className="absolute left-1 top-1 rounded-full bg-[#FDFDC9] px-2 py-0.5 text-[10px] font-bold">
-                                {photoIndex === 0 ? "Capa" : `Foto ${photoIndex + 1}`}
-                              </span>
                               <Button
                                 type="button"
                                 variant="destructive"
-                                size="icon-sm"
-                                className="absolute right-1 top-1"
+                                size="icon-xs"
+                                className="absolute -right-1 -top-1"
                                 aria-label={`Excluir foto ${photoIndex + 1} de ${item.name}`}
                                 title="Excluir foto"
                                 onClick={() =>
@@ -455,33 +683,11 @@ export function EntrepreneursPage() {
                               >
                                 <Trash2 />
                               </Button>
-                              {photoIndex > 0 && (
-                                <Button
-                                  type="button"
-                                  variant="secondary"
-                                  size="sm"
-                                  className="mt-1 w-full"
-                                  onClick={() => reorderItemImage(index, photoIndex, 0)}
-                                >
-                                  Definir capa
-                                </Button>
-                              )}
                             </div>
                           ))}
                         </div>
-                      ) : (
-                        <p className="text-sm text-muted-foreground">Nenhuma foto adicionada.</p>
                       )}
                     </div>
-                    <TextField
-                      label="Texto do botão"
-                      value={item.buttonText}
-                      onChange={(event) => {
-                        const items = [...content.items];
-                        items[index] = { ...item, buttonText: event.target.value };
-                        update("items", items);
-                      }}
-                    />
                     <Button
                       type="button"
                       variant="outline"
@@ -496,6 +702,18 @@ export function EntrepreneursPage() {
                       <Trash2 />
                       Remover sugestão
                     </Button>
+                    <div className="mt-auto flex flex-wrap items-center justify-between gap-3 border-t border-[#E6E0EE] pt-3">
+                      <span className="text-xs font-semibold text-[#3B2054]" role="status">
+                        {itemStatus}
+                      </span>
+                      <Button
+                        type="button"
+                        disabled={!canEdit || savingItem !== null}
+                        onClick={() => void saveItem(index)}
+                      >
+                        {savingItem === index ? "Salvando…" : "Salvar item"}
+                      </Button>
+                    </div>
                   </article>
                 );
               })}
@@ -508,8 +726,8 @@ export function EntrepreneursPage() {
                     ...content.items,
                     {
                       name: "Novo mimo",
-                      image: "/produtos/kits/placeholder.svg",
-                      images: ["/produtos/kits/placeholder.svg"],
+                      image: "",
+                      images: [],
                       description: "",
                       priceRange: "",
                       buttonText: "Quero conversar",
@@ -521,8 +739,8 @@ export function EntrepreneursPage() {
                 Adicionar card
               </Button>
             </div>
-            <p className="mt-4 rounded-xl bg-[#C69FD5]/25 p-3 text-sm font-semibold">
-              Orçamento sob consulta. Personalização sujeita à aprovação do projeto.
+            <p className="mt-4 rounded-xl bg-[#FAF9FC] p-3 text-sm font-semibold text-[#3B2054]">
+              Em todos os itens: orçamento sob consulta, arte e amostra aprovadas antes da produção; imagens meramente ilustrativas.
             </p>
           </PanelSection>
 

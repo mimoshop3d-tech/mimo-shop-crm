@@ -65,7 +65,18 @@ import {
 import { PageHeader, StatusBadge, usePanelAccess, usePanelData, usePanelRefresh } from "./common";
 import { ReferenceLibrary } from "./reference-library";
 import { MonthPicker } from "./month-picker";
-import { uploadProductImage, upsertCatalogProduct } from "@/lib/catalogSync";
+import {
+  ensureCatalogImageUrl,
+  loadCatalogLayout,
+  saveCatalogProducts,
+  saveCatalogLayout,
+  syncCatalogProduct,
+  type CatalogLayout,
+} from "@/lib/catalogSync";
+import { EntrepreneursPage } from "./entrepreneurs";
+import { useCatalogProducts } from "@/lib/useCatalogProducts";
+import { isCatalogSupabaseConfigured } from "@/lib/supabase";
+import { CatalogSyncNotice } from "./common";
 
 type CatalogItem =
   | { key: string; product: Product; template?: never }
@@ -81,6 +92,7 @@ type FormState = {
   status: "idea" | "prototype" | "approved" | "published" | "paused" | "archived" | "draft";
   productType: "printed_3d";
   images: string[];
+  homeSlot: string | null;
   isB2b: boolean;
   material: string;
   color: string;
@@ -123,6 +135,7 @@ const blank: FormState = {
   status: "idea",
   productType: "printed_3d",
   images: [],
+  homeSlot: null,
   isB2b: false,
   material: "",
   color: "",
@@ -238,6 +251,7 @@ function fromProduct(product: Product, collections: string[]): FormState {
     status: product.status as FormState["status"],
     productType: "printed_3d",
     images: productImages(photos),
+    homeSlot: product.home_slot ?? null,
     isB2b: product.is_b2b ?? false,
     material: product.material ?? "",
     color: product.color ?? "",
@@ -437,6 +451,11 @@ export function CatalogPage({
   onFilters: (collection: string, status: string) => void;
 }) {
   const data = usePanelData();
+  const {
+    products: syncedProducts,
+    isLoading: catalogLoading,
+    error: catalogError,
+  } = useCatalogProducts({ includeUnpublished: true });
   const { canEdit } = usePanelAccess();
   const refresh = usePanelRefresh();
   const [open, setOpen] = useState(false);
@@ -444,6 +463,8 @@ export function CatalogPage({
   const [error, setError] = useState<string>();
   const [photoError, setPhotoError] = useState<string>();
   const [collectionDraft, setCollectionDraft] = useState("");
+  const [layout, setLayout] = useState<CatalogLayout | null>(null);
+  const [layoutError, setLayoutError] = useState<string>();
   const [titleEditing, setTitleEditing] = useState(false);
   const [titleDraft, setTitleDraft] = useState(data.catalogTitle ?? DEFAULT_CATALOG_TITLE);
   const [pdfDialogOpen, setPdfDialogOpen] = useState(false);
@@ -453,9 +474,43 @@ export function CatalogPage({
   });
   const draggedPhoto = useRef<number | null>(null);
   const initialForm = useRef<FormState>(blank);
+  const collections =
+    layout?.collections ?? data.catalogCollections ?? ["Escolar", "Pet", "Avulsos", "Empreendedores"];
+  const homeHighlights =
+    layout?.homeHighlights ??
+    syncedProducts.filter((product) => product.home_slot).map((product) => product.id);
+  useEffect(() => {
+    let active = true;
+    if (isCatalogSupabaseConfigured) {
+      void loadCatalogLayout()
+        .then((savedLayout) => {
+          if (active && savedLayout) setLayout(savedLayout);
+        })
+        .catch((loadError: unknown) => {
+          if (active) {
+            setLayoutError(
+              loadError instanceof Error
+                ? loadError.message
+                : "Não foi possível carregar as configurações do layout.",
+            );
+          }
+        });
+    }
+    return () => {
+      active = false;
+    };
+  }, []);
   useEffect(() => {
     setTitleDraft(data.catalogTitle ?? DEFAULT_CATALOG_TITLE);
   }, [data.catalogTitle]);
+  const savedProducts = isCatalogSupabaseConfigured ? syncedProducts : data.products;
+
+  async function persistProductStatus(id: string, status: string) {
+    const product = savedProducts.find((item) => item.id === id);
+    if (!product) throw new Error("O item não foi encontrado no catálogo do Supabase.");
+    await syncCatalogProduct({ ...product, status });
+  }
+
   function closeEditor() {
     setOpen(false);
     setForm(blank);
@@ -473,35 +528,75 @@ export function CatalogPage({
           : crypto.randomUUID();
       const images = await Promise.all(
         (Array.isArray(data["images"]) ? data["images"] : []).map(async (image) => {
-          if (typeof image !== "string" || !image.startsWith("data:image/")) return image;
-          const response = await fetch(image);
-          if (!response.ok) throw new Error("Não foi possível preparar a foto para envio.");
-          const file = await response.blob();
-          const extension = file.type.split("/")[1]?.replace(/[^a-z0-9]/gi, "") || "img";
-          return uploadProductImage(
-            new File([file], `produto-${crypto.randomUUID()}.${extension}`, { type: file.type }),
-          );
+          return typeof image === "string"
+            ? ensureCatalogImageUrl(image)
+            : image;
         }),
       );
-      setForm((current) =>
-        current.id === originalId ? { ...current, id: productId, images } : current,
+      const savedImages = images.filter(
+        (image): image is string => typeof image === "string",
       );
+      setForm((current) =>
+        current.id === originalId
+          ? { ...current, id: productId, images: savedImages }
+          : current,
+      );
+      const currentProduct = savedProducts.find(
+        (item) => item.id === originalId || item.id === productId,
+      );
+      const nextSortOrder =
+        savedProducts.reduce(
+          (highest, item) => Math.max(highest, item.sort_order ?? -1),
+          -1,
+        ) + 1;
+      const localProducts = readPanelData().products;
+      const source =
+        currentProduct ??
+        localProducts.find((item) => item.id === originalId) ??
+        localProducts[0];
+      if (!source) throw new Error("Não foi possível preparar o item para salvar.");
+      const product: Product = {
+        ...source,
+        id: productId,
+        name: String(data["name"] ?? ""),
+        description: String(data["description"] ?? ""),
+        collection:
+          typeof data["collection"] === "string"
+            ? data["collection"]
+            : source.collection,
+        category: String(data["category"] ?? ""),
+        kind: String(data["kind"] ?? "product"),
+        status: String(data["status"] ?? "draft"),
+        sale_price:
+          typeof data["salePrice"] === "number" ? data["salePrice"] : null,
+        images: savedImages,
+        image_url: savedImages[0] ?? null,
+        photo_urls: savedImages.slice(1),
+        home_slot:
+          typeof data["homeSlot"] === "string" ? data["homeSlot"] : null,
+        is_b2b: data["isB2b"] === true,
+        sort_order: currentProduct?.sort_order ?? nextSortOrder,
+      };
+      await syncCatalogProduct(product);
       await localPanelActions.saveProduct({
         data: {
           ...data,
           id: productId,
           ...(originalId ? { localId: originalId } : {}),
-          images,
+          images: savedImages,
         },
       });
-      const product = readPanelData().products.find((item) => item.id === productId);
-      if (!product) throw new Error("O produto salvo não foi encontrado no painel.");
-      await upsertCatalogProduct(product);
+      const nextHighlights = form.homeSlot
+        ? [...new Set([...homeHighlights, product.id])]
+        : homeHighlights.filter((id) => id !== product.id);
+      const nextLayout = { collections, homeHighlights: nextHighlights };
+      await saveCatalogLayout(nextLayout);
+      setLayout(nextLayout);
     },
     onSuccess: async () => {
       closeEditor();
       await refresh();
-      toast.success("Salvo");
+      toast.success("Item salvo e confirmado no Supabase.");
     },
     onError: (saveError) => {
       const message =
@@ -513,41 +608,82 @@ export function CatalogPage({
     },
   });
   const archive = useMutation({
-    mutationFn: localPanelActions.archiveProduct,
+    mutationFn: async ({ data: input }: { data: { id: string } }) => {
+      await persistProductStatus(input.id, "archived");
+      await localPanelActions.archiveProduct({ data: input });
+    },
     onSuccess: async () => {
       await refresh();
-      toast.success("Item arquivado.");
+      toast.success("Item arquivado no Supabase.");
     },
+    onError: (error) =>
+      toast.error(error instanceof Error ? error.message : "Não foi possível arquivar o item."),
   });
   const remove = useMutation({
-    mutationFn: localPanelActions.deleteProduct,
+    mutationFn: async ({ data: input }: { data: { id: string } }) => {
+      await persistProductStatus(input.id, "deleted");
+      await localPanelActions.deleteProduct({ data: input });
+    },
     onSuccess: async () => {
       await refresh();
-      toast.success("Item excluído do catálogo.");
+      toast.success("Item excluído do catálogo no Supabase.");
     },
-    onError: () => toast.error("Não foi possível excluir o item."),
+    onError: (error) =>
+      toast.error(error instanceof Error ? error.message : "Não foi possível excluir o item."),
   });
   const changeStatus = useMutation({
-    mutationFn: localPanelActions.updateProductStatus,
-    onSuccess: refresh,
-    onError: () => toast.error("Não foi possível alterar o status do item."),
+    mutationFn: async ({ data: input }: { data: { id: string; status: string } }) => {
+      await persistProductStatus(input.id, input.status);
+      await localPanelActions.updateProductStatus({ data: input });
+    },
+    onSuccess: async () => {
+      await refresh();
+      toast.success("Status do item atualizado no Supabase.");
+    },
+    onError: (error) =>
+      toast.error(
+        error instanceof Error ? error.message : "Não foi possível alterar o status do item.",
+      ),
+  });
+  const saveAll = useMutation({
+    mutationFn: async () => {
+      await saveCatalogProducts(savedProducts);
+      updatePanelData((current) => ({
+        ...current,
+        catalogUpdatedAt: new Date().toISOString(),
+      }));
+    },
+    onSuccess: () => toast.success("Catálogo salvo e confirmado no Supabase."),
+    onError: (saveError) =>
+      toast.error(
+        saveError instanceof Error
+          ? saveError.message
+          : "Não foi possível salvar o catálogo no Supabase.",
+      ),
   });
   const items: CatalogItem[] = [
-    ...data.products
+    ...savedProducts
       .filter((product) => product.status !== "deleted")
       .map((product) => ({ key: `product-${product.id}`, product }) as CatalogItem),
     ...data.templates
-      .filter((template) => !data.products.some((product) => product.template_id === template.id))
+      .filter(
+        (template) =>
+          !savedProducts.some((product) => product.template_id === template.id),
+      )
       .map((template) => ({ key: `template-${template.id}`, template }) as CatalogItem),
   ];
   const filtered = items.filter((item) => {
     const source = item.product ?? item.template;
     return (
-      (collection === "all" || source.collection === collection) &&
+      (collection === "all" ||
+        (collection === "Empreendedores"
+          ? item.product?.category === "Empreendedores" && item.product.is_b2b
+          : collection === "Avulsos"
+            ? item.product?.category === "Avulsos"
+          : source.collection === collection)) &&
       (status === "all" || source.status === status)
     );
   });
-  const collections = data.catalogCollections ?? ["Escolar", "Pet", "Avulsos", "Empreendedores"];
   const photos = form.images;
   const hasPendingChanges = open && JSON.stringify(form) !== JSON.stringify(initialForm.current);
 
@@ -592,9 +728,12 @@ export function CatalogPage({
     if (!value) return;
     const next = [...new Set([...collections, value])];
     try {
+      const nextLayout = { collections: next, homeHighlights };
+      await saveCatalogLayout(nextLayout);
       await localPanelActions.saveCatalogCollections({
         data: { collections: next },
       });
+      setLayout(nextLayout);
       setForm({ ...form, category: value });
       setCollectionDraft("");
       toast.success("Linha adicionada.");
@@ -609,9 +748,15 @@ export function CatalogPage({
     const value = window.prompt("Novo nome para esta linha:", form.category)?.trim();
     if (!value || value === form.category) return;
     try {
+      const nextLayout = {
+        collections: [...new Set(collections.map((item) => (item === form.category ? value : item)))],
+        homeHighlights,
+      };
+      await saveCatalogLayout(nextLayout);
       await localPanelActions.renameCatalogCollection({
         data: { from: form.category, to: value },
       });
+      setLayout(nextLayout);
       setForm({ ...form, category: value });
       toast.success("Linha renomeada.");
     } catch (saveError) {
@@ -697,20 +842,6 @@ export function CatalogPage({
     }
   }
 
-  function saveCatalogState() {
-    try {
-      updatePanelData((current) => ({
-        ...current,
-        catalogUpdatedAt: new Date().toISOString(),
-      }));
-      toast.success("Catálogo salvo.");
-    } catch (saveError) {
-      toast.error(
-        saveError instanceof Error ? saveError.message : "Não foi possível salvar o catálogo.",
-      );
-    }
-  }
-
   function saveCatalogTitle() {
     if (!canEdit) {
       toast.error("Entre como Isabela para editar o título do catálogo.");
@@ -790,6 +921,7 @@ export function CatalogPage({
         kind: form.kind,
         status: form.status,
         isB2b: form.isB2b,
+        homeSlot: form.homeSlot,
         productType: form.productType,
         images: [...form.images],
         material: form.material || null,
@@ -859,6 +991,7 @@ export function CatalogPage({
                   }}
                   className="w-[min(22ch,70vw)] min-w-[8ch] rounded-md border border-[#C69FD5] bg-white/80 px-2 py-1 text-3xl font-extrabold tracking-tight outline-none focus:ring-2 focus:ring-[#3B2054] sm:text-4xl"
                 />
+                <CatalogSyncNotice loadError={catalogError ?? layoutError} />
                 <Button
                   type="button"
                   size="sm"
@@ -897,17 +1030,22 @@ export function CatalogPage({
             )}
           </span>
         }
-        description="As ideias do briefing começam como rascunho. Edite, duplique e publique somente depois dos testes."
+        description={
+          collection === "Empreendedores"
+            ? "Sugestões B2B com orçamento sob consulta e aprovação antes da produção."
+            : "As ideias do briefing começam como rascunho. Edite, duplique e publique somente depois dos testes."
+        }
         action={
-          <div className="flex flex-wrap items-center justify-end gap-2">
+          collection === "Empreendedores" ? null : (
+            <div className="flex flex-wrap items-center justify-end gap-2">
             <Button
               type="button"
               variant={hasPendingChanges ? "default" : "outline"}
-              disabled={!canEdit || save.isPending}
-              onClick={saveCatalogState}
+              disabled={!canEdit || saveAll.isPending}
+              onClick={() => saveAll.mutate()}
             >
               <CalendarDays />
-              <span>Salvar mudanças</span>
+              <span>Salvar tudo</span>
             </Button>
             <span className="inline-flex items-center gap-1.5 rounded-full border border-[#C69FD5]/50 bg-white/80 px-3 py-2 text-xs font-semibold">
               <CalendarDays className="size-4" />
@@ -930,9 +1068,41 @@ export function CatalogPage({
               <Plus />
               <span className="hidden sm:inline">Novo produto ou kit</span>
             </Button>
-          </div>
+            </div>
+          )
         }
       />
+      <div
+        className="mb-5 flex flex-wrap gap-2"
+        role="tablist"
+        aria-label="Coleções de produtos e kits"
+      >
+        {(
+          [
+            ["all", "Todos"],
+            ["PETS", "Pets"],
+            ["VOLTA ÀS AULAS", "Volta às aulas"],
+            ["Avulsos", "Avulsos"],
+            ["Empreendedores", "Empreendedores"],
+          ] as const
+        ).map(([value, label]) => (
+          <button
+            key={value}
+            type="button"
+            role="tab"
+            aria-selected={collection === value}
+            onClick={() => onFilters(value, status)}
+            className={`rounded-xl border px-4 py-2 text-sm font-semibold transition-colors ${
+              collection === value
+                ? "border-[#C69FD5] bg-[#C69FD5] text-[#3B2054]"
+                : "border-[#E6E0EE] bg-white text-[#3B2054] hover:bg-[#FAF9FC]"
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <div className={collection === "Empreendedores" ? "hidden" : undefined}>
       {!canEdit && (
         <p className="mb-5 rounded-2xl border border-[#3B2054]/15 bg-[#C69FD5]/30 p-4 text-sm font-semibold">
           Modo somente leitura. Entre como Isabela no seletor de perfil para criar, editar ou
@@ -945,16 +1115,6 @@ export function CatalogPage({
           preço ou prazo foi preenchido automaticamente
         </p>
         <div className="flex gap-2">
-          <Select value={collection} onValueChange={(value) => onFilters(value, status)}>
-            <SelectTrigger className="w-[160px] bg-background" aria-label="Filtrar coleção">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">Todas as coleções</SelectItem>
-              <SelectItem value="PETS">Pets</SelectItem>
-              <SelectItem value="VOLTA ÀS AULAS">Volta às aulas</SelectItem>
-            </SelectContent>
-          </Select>
           <Select value={status} onValueChange={(value) => onFilters(collection, value)}>
             <SelectTrigger className="w-[150px] bg-background" aria-label="Filtrar status">
               <SelectValue />
@@ -1298,6 +1458,15 @@ export function CatalogPage({
                         </SelectContent>
                       </Select>
                     </Field>
+                    <label className="flex items-center gap-2 text-sm font-semibold">
+                      <Checkbox
+                        checked={form.homeSlot === "home"}
+                        onCheckedChange={(checked) =>
+                          setForm({ ...form, homeSlot: checked === true ? "home" : null })
+                        }
+                      />
+                      Destacar na Home
+                    </label>
                     <Field label="Tipo de item">
                       <Select
                         value={form.kind}
@@ -1754,6 +1923,14 @@ export function CatalogPage({
       <div className="mt-8">
         <ReferenceLibrary />
       </div>
+      </div>
+      {collection === "Empreendedores" && (
+        <EntrepreneursPage
+          catalogProducts={syncedProducts}
+          catalogLoading={catalogLoading}
+          catalogError={catalogError}
+        />
+      )}
     </>
   );
 }

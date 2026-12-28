@@ -2,6 +2,9 @@ import type { Database } from "@/integrations/supabase/types";
 
 export type Product = Database["public"]["Tables"]["products"]["Row"] & {
   images?: string[];
+  home_slot?: string | null;
+  is_active?: boolean;
+  sort_order?: number;
   photo_urls?: string[];
   mimo_disclaimers?: { customizable?: boolean; illustrative?: boolean } | null;
   stock_quantity?: number | null;
@@ -11,21 +14,27 @@ export type Product = Database["public"]["Tables"]["products"]["Row"] & {
   packaging_notes?: string | null;
   shipping_notes?: string | null;
 };
-export type CatalogTemplate = Database["public"]["Tables"]["catalog_templates"]["Row"];
-export type FinancialEntry = Database["public"]["Tables"]["financial_entries"]["Row"] & {
-  recurrence?: "none" | "monthly";
-  source_key?: string | null;
-};
-export type InventoryItem = Database["public"]["Tables"]["inventory_items"]["Row"];
-export type InventoryMovement = Database["public"]["Tables"]["inventory_movements"]["Row"];
+export type CatalogTemplate =
+  Database["public"]["Tables"]["catalog_templates"]["Row"];
+export type FinancialEntry =
+  Database["public"]["Tables"]["financial_entries"]["Row"] & {
+    recurrence?: "none" | "monthly";
+    source_key?: string | null;
+  };
+export type InventoryItem =
+  Database["public"]["Tables"]["inventory_items"]["Row"];
+export type InventoryMovement =
+  Database["public"]["Tables"]["inventory_movements"]["Row"];
 export type Client = Database["public"]["Tables"]["clients"]["Row"];
 export type Order = Database["public"]["Tables"]["orders"]["Row"];
 export type OrderItem = Database["public"]["Tables"]["order_items"]["Row"];
 export type Goal = Database["public"]["Tables"]["goals"]["Row"];
 export type Profile = Database["public"]["Tables"]["profiles"]["Row"];
 export type AppSettings = Database["public"]["Tables"]["app_settings"]["Row"];
-export type StorefrontContent = Database["public"]["Tables"]["storefront_content"]["Row"];
-export type OrderRequest = Database["public"]["Tables"]["order_requests"]["Row"];
+export type StorefrontContent =
+  Database["public"]["Tables"]["storefront_content"]["Row"];
+export type OrderRequest =
+  Database["public"]["Tables"]["order_requests"]["Row"];
 
 export type EntrepreneursContent = {
   heroTitle: string;
@@ -40,6 +49,7 @@ export type EntrepreneursContent = {
     name: string;
     image: string;
     images?: string[];
+    catalogProductId?: string;
     description: string;
     priceRange?: string;
     buttonText: string;
@@ -70,12 +80,32 @@ export type StoreContacts = {
 
 export const defaultPublicMenu: PublicMenuItem[] = [
   { id: "home", label: "Início", href: "/", visible: true },
-  { id: "school", label: "Linha Escolar", href: "/linha-escolar", visible: true },
+  {
+    id: "school",
+    label: "Linha Escolar",
+    href: "/linha-escolar",
+    visible: true,
+  },
   { id: "pet", label: "Linha Pet", href: "/linha-pet", visible: true },
   { id: "singles", label: "Mimos Avulsos", href: "/produtos", visible: true },
-  { id: "business", label: "Empreendedores", href: "/empreendedores", visible: true },
-  { id: "story", label: "Nossa História", href: "/nossa-historia", visible: true },
-  { id: "contact", label: "Fale com a gente", href: "/fale-com-a-gente", visible: true },
+  {
+    id: "business",
+    label: "Empreendedores",
+    href: "/empreendedores",
+    visible: true,
+  },
+  {
+    id: "story",
+    label: "Nossa História",
+    href: "/nossa-historia",
+    visible: true,
+  },
+  {
+    id: "contact",
+    label: "Fale com a gente",
+    href: "/fale-com-a-gente",
+    visible: true,
+  },
   {
     id: "seller-panel",
     label: "Painel da Vendedora",
@@ -104,7 +134,8 @@ export const defaultEntrepreneursContent: EntrepreneursContent = {
     "/produtos/kits/Empreendedores/porta.whey.jpeg",
   ],
   benefitsTitle: "Um ponto de partida para a sua ideia.",
-  benefitsDescription: "Benefícios, ocasiões e opções que podem ser adaptadas ao projeto.",
+  benefitsDescription:
+    "Benefícios, ocasiões e opções que podem ser adaptadas ao projeto.",
   occasions: [
     "Nail designers",
     "Estúdios de beleza",
@@ -113,24 +144,32 @@ export const defaultEntrepreneursContent: EntrepreneursContent = {
     "Marcas independentes",
   ],
   benefits: [
-    { title: "Feito sob medida", description: "Uma conversa para alinhar a ideia à sua marca." },
+    {
+      title: "Feito sob medida",
+      description: "Uma conversa para alinhar a ideia à sua marca.",
+    },
     {
       title: "Personalização cuidadosa",
       description: "Cores e aplicação da marca seguem avaliação do projeto.",
     },
-    { title: "Produção em 3D", description: "Peças pensadas para materializar pequenos detalhes." },
+    {
+      title: "Produção em 3D",
+      description: "Peças pensadas para materializar pequenos detalhes.",
+    },
   ],
   items: [
     {
       name: "Flora Pocket — Chaveiro Porta-Anel",
       image: "/produtos/kits/Empreendedores/porta.anel.jpeg",
-      description: "Chaveiro porta-anel para levar um detalhe da sua marca na rotina.",
+      description:
+        "Chaveiro porta-anel para levar um detalhe da sua marca na rotina.",
       buttonText: "Quero conversar",
     },
     {
       name: "Nuvem de Afeto — Mini Bandeja Personalizada",
       image: "/produtos/kits/placeholder.svg",
-      description: "Mini bandeja personalizada. Envie a foto real do produto antes de publicar.",
+      description:
+        "Mini bandeja personalizada. Envie a foto real do produto antes de publicar.",
       buttonText: "Quero conversar",
     },
     {
@@ -143,7 +182,8 @@ export const defaultEntrepreneursContent: EntrepreneursContent = {
     {
       name: "Projeto Sob Medida",
       image: "/produtos/kits/placeholder.svg",
-      description: "Conte sua ideia; adicione fotos reais do projeto no painel antes de publicar.",
+      description:
+        "Conte sua ideia; adicione fotos reais do projeto no painel antes de publicar.",
       buttonText: "Quero conversar",
     },
   ],
@@ -162,7 +202,8 @@ export const defaultEntrepreneursContent: EntrepreneursContent = {
   faq: [
     {
       question: "Como funciona o orçamento?",
-      answer: "O orçamento é feito sob consulta, após entendermos os detalhes do projeto.",
+      answer:
+        "O orçamento é feito sob consulta, após entendermos os detalhes do projeto.",
     },
     {
       question: "Posso personalizar com minha marca?",
@@ -171,15 +212,18 @@ export const defaultEntrepreneursContent: EntrepreneursContent = {
     },
     {
       question: "Quais cores e materiais estão disponíveis?",
-      answer: "As opções são confirmadas durante a conversa e dependem do projeto.",
+      answer:
+        "As opções são confirmadas durante a conversa e dependem do projeto.",
     },
     {
       question: "A produção começa assim que envio o formulário?",
-      answer: "Não. O envio registra o interesse; a arte final é aprovada antes da produção.",
+      answer:
+        "Não. O envio registra o interesse; a arte final é aprovada antes da produção.",
     },
     {
       question: "Qual é o prazo de produção?",
-      answer: "O prazo depende do projeto e é combinado após a aprovação da proposta.",
+      answer:
+        "O prazo depende do projeto e é combinado após a aprovação da proposta.",
     },
   ],
 };
@@ -269,9 +313,15 @@ export const collectionLabels: Record<string, string> = {
   "VOLTA ÀS AULAS": "Volta às aulas",
 };
 
-export function formatMoney(value: number | null | undefined, currency = "BRL") {
-  if (value === null || value === undefined || Number.isNaN(value)) return "Dados incompletos";
-  return new Intl.NumberFormat("pt-BR", { style: "currency", currency }).format(value);
+export function formatMoney(
+  value: number | null | undefined,
+  currency = "BRL",
+) {
+  if (value === null || value === undefined || Number.isNaN(value))
+    return "Dados incompletos";
+  return new Intl.NumberFormat("pt-BR", { style: "currency", currency }).format(
+    value,
+  );
 }
 
 export function catalogPriceLabel(product: {
@@ -279,7 +329,10 @@ export function catalogPriceLabel(product: {
   sale_price: number | string | null | undefined;
 }) {
   if (product.is_b2b) return "Orçamento sob consulta";
-  if (typeof product.sale_price !== "number" || !Number.isFinite(product.sale_price)) {
+  if (
+    typeof product.sale_price !== "number" ||
+    !Number.isFinite(product.sale_price)
+  ) {
     return "Dados incompletos";
   }
   return formatMoney(product.sale_price);
@@ -287,7 +340,9 @@ export function catalogPriceLabel(product: {
 
 export function formatDate(value: string | null | undefined) {
   if (!value) return "Não informado";
-  const date = value.includes("T") ? new Date(value) : new Date(`${value}T12:00:00`);
+  const date = value.includes("T")
+    ? new Date(value)
+    : new Date(`${value}T12:00:00`);
   return new Intl.DateTimeFormat("pt-BR").format(date);
 }
 
@@ -312,7 +367,10 @@ export function sumEntries(
 }
 
 export function estimatedProductCost(
-  product: Pick<Product, "material_cost" | "finishing_cost" | "packaging_cost" | "other_cost">,
+  product: Pick<
+    Product,
+    "material_cost" | "finishing_cost" | "packaging_cost" | "other_cost"
+  >,
 ) {
   const values = [
     product.material_cost,
@@ -320,13 +378,19 @@ export function estimatedProductCost(
     product.packaging_cost,
     product.other_cost,
   ];
-  if (values.some((value) => value === null || value === undefined)) return null;
+  if (values.some((value) => value === null || value === undefined))
+    return null;
   return values.reduce<number>((total, value) => total + (value ?? 0), 0);
 }
 
-export function goalProgress(goal: Pick<Goal, "confirmed" | "current_amount" | "target_amount">) {
+export function goalProgress(
+  goal: Pick<Goal, "confirmed" | "current_amount" | "target_amount">,
+) {
   if (!goal.confirmed || goal.target_amount <= 0) return null;
-  return Math.min(100, Math.max(0, (goal.current_amount / goal.target_amount) * 100));
+  return Math.min(
+    100,
+    Math.max(0, (goal.current_amount / goal.target_amount) * 100),
+  );
 }
 
 export function contributionPerOrder(
@@ -336,7 +400,8 @@ export function contributionPerOrder(
   feeAmount: number | null,
 ) {
   if (total === null || costs === null) return null;
-  const percentageFee = feePercentage === null ? null : total * (feePercentage / 100);
+  const percentageFee =
+    feePercentage === null ? null : total * (feePercentage / 100);
   if (feePercentage !== null && feeAmount !== null) return null;
   const fees = feeAmount ?? percentageFee ?? 0;
   return total - costs - fees;
@@ -344,7 +409,9 @@ export function contributionPerOrder(
 
 export function templateContent(template: CatalogTemplate) {
   return (
-    template.content && typeof template.content === "object" && !Array.isArray(template.content)
+    template.content &&
+    typeof template.content === "object" &&
+    !Array.isArray(template.content)
       ? template.content
       : {}
   ) as Record<string, unknown>;

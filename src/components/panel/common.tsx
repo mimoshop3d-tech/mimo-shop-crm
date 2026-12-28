@@ -4,6 +4,11 @@ import { readPanelData, subscribePanelData } from "@/lib/local-panel";
 import { cn } from "@/lib/utils";
 import { statusLabels } from "@/lib/business";
 import { readPanelProfile, subscribeLocalSession } from "@/lib/local-session";
+import {
+  CATALOG_SYNC_ERROR_EVENT,
+  CATALOG_SYNC_SUCCESS_EVENT,
+} from "@/lib/catalogSync";
+import { catalogSupabaseConfigWarning } from "@/lib/supabase";
 
 export function usePanelData() {
   const [data, setData] = useState(readPanelData);
@@ -13,12 +18,50 @@ export function usePanelData() {
 
 export function usePanelAccess() {
   const [profile, setProfile] = useState(readPanelProfile);
-  useEffect(() => subscribeLocalSession(() => setProfile(readPanelProfile())), []);
+  useEffect(
+    () => subscribeLocalSession(() => setProfile(readPanelProfile())),
+    [],
+  );
   return { profile, canEdit: profile === "Isabela" };
 }
 
 export function usePanelRefresh() {
   return async () => {};
+}
+
+export function CatalogSyncNotice({
+  loadError,
+}: {
+  loadError?: string | undefined;
+} = {}) {
+  const [syncError, setSyncError] = useState<string>();
+  const configWarning = catalogSupabaseConfigWarning();
+
+  useEffect(() => {
+    const onSyncError = (event: Event) => {
+      const detail = (event as CustomEvent<{ message?: string }>).detail;
+      if (detail?.message) setSyncError(detail.message);
+    };
+    const clearSyncError = () => setSyncError(undefined);
+    window.addEventListener(CATALOG_SYNC_ERROR_EVENT, onSyncError);
+    window.addEventListener(CATALOG_SYNC_SUCCESS_EVENT, clearSyncError);
+    return () => {
+      window.removeEventListener(CATALOG_SYNC_ERROR_EVENT, onSyncError);
+      window.removeEventListener(CATALOG_SYNC_SUCCESS_EVENT, clearSyncError);
+    };
+  }, []);
+
+  const message = syncError ?? loadError ?? configWarning;
+  if (!message) return null;
+
+  return (
+    <p
+      role={syncError || loadError ? "alert" : "status"}
+      className="mb-5 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950"
+    >
+      {message}
+    </p>
+  );
 }
 
 export function PageHeader({
@@ -40,7 +83,9 @@ export function PageHeader({
             {eyebrow}
           </p>
         )}
-        <h1 className="text-balance text-3xl font-extrabold tracking-tight sm:text-4xl">{title}</h1>
+        <h1 className="text-balance text-3xl font-extrabold tracking-tight sm:text-4xl">
+          {title}
+        </h1>
         <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground sm:text-base">
           {description}
         </p>
@@ -92,7 +137,9 @@ export function StatCard({
           </span>
         )}
       </div>
-      <div className="mt-4 font-display text-2xl font-extrabold tracking-tight">{value}</div>
+      <div className="mt-4 font-display text-2xl font-extrabold tracking-tight">
+        {value}
+      </div>
       {detail && (
         <div
           className={cn(
@@ -137,7 +184,9 @@ export function PanelSection({
       <div className="mb-5 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
         <div className="min-w-0">
           <h2 className="text-xl font-bold">{title}</h2>
-          {description && <p className="mt-1 text-sm text-muted-foreground">{description}</p>}
+          {description && (
+            <p className="mt-1 text-sm text-muted-foreground">{description}</p>
+          )}
         </div>
         {action && <div className="shrink-0">{action}</div>}
       </div>

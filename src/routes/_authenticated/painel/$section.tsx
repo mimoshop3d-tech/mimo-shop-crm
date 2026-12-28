@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { createFileRoute } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { PanelShell } from "@/components/panel/shell";
 import { FinancesPage } from "@/components/panel/finances";
 import { CatalogPage } from "@/components/panel/catalog";
@@ -11,7 +11,6 @@ import { StorefrontPage } from "@/components/panel/storefront";
 import { SettingsPage } from "@/components/panel/settings";
 import { PersonalFinancesPage } from "@/components/panel/personal-finances";
 import { MarketplacesPage } from "@/components/panel/marketplaces";
-import { EntrepreneursPage } from "@/components/panel/entrepreneurs";
 import { PublicMenuPage } from "@/components/panel/public-menu";
 
 export const Route = createFileRoute("/_authenticated/painel/$section")({
@@ -21,11 +20,23 @@ export const Route = createFileRoute("/_authenticated/painel/$section")({
 
 function PanelSectionRoute() {
   const { section } = Route.useParams();
+  const navigate = useNavigate();
   const [period, setPeriod] = useState("month");
   const [category, setCategory] = useState("all");
   const [collection, setCollection] = useState("all");
   const [status, setStatus] = useState("all");
   const [tab, setTab] = useState("orders");
+
+  useEffect(() => {
+    if (section === "empreendedores") {
+      setCollection("Empreendedores");
+      void navigate({
+        to: "/painel/$section",
+        params: { section: "produtos" },
+        replace: true,
+      });
+    }
+  }, [navigate, section]);
 
   let content;
   switch (section) {
@@ -70,9 +81,6 @@ function PanelSectionRoute() {
       break;
     case "site":
       content = <StorefrontPage />;
-      break;
-    case "empreendedores":
-      content = <EntrepreneursPage />;
       break;
     case "menu-publico":
       content = <PublicMenuPage />;
