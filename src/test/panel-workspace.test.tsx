@@ -122,25 +122,29 @@ describe("abas do painel de trabalho", () => {
     expect(launcherLabels).toEqual(
       expect.arrayContaining([
         "Visão geral",
-        "Finanças da empresa",
-        "Produtos e kits",
+        "Finanças & Caixa",
+        "Produtos, Kits & Catálogo",
         "Empreendedores",
-        "Estoque e materiais",
-        "Pedidos",
-        "Clientes / CRM",
+        "Estoque & Materiais",
+        "Pedidos & Produção",
+        "Clientes & Empresas",
+        "Consultas & Leads",
+        "Orçamentos & Oportunidades",
         "Metas",
+        "Tarefas & Retornos",
+        "Automações & Regras",
         "Marketplaces",
-        "Configurações",
+        "Configurações & Prévia da Loja",
         "Editar menu",
       ]),
     );
 
     fireEvent.click(
-      within(launcher).getByRole("link", { name: /Produtos e kits/ }),
+      within(launcher).getByRole("link", { name: /Produtos, Kits & Catálogo/ }),
     );
     fireEvent.click(
       within(screen.getByRole("main")).getByRole("button", {
-        name: "Fixar Produtos e kits",
+        name: "Fixar Produtos, Kits & Catálogo",
       }),
     );
     expect(
@@ -155,15 +159,15 @@ describe("abas do painel de trabalho", () => {
     });
     fireEvent.click(
       within(reopenedLauncher).getByRole("link", {
-        name: /Finanças da empresa/,
+        name: /Finanças & Caixa/,
       }),
     );
     expect(
       screen.getByRole("navigation", { name: "Abas de trabalho" }),
-    ).toHaveTextContent("Finanças da empresa");
+    ).toHaveTextContent("Finanças & Caixa");
     expect(
       screen.getByRole("navigation", { name: "Abas de trabalho" }),
-    ).toHaveTextContent("Produtos e kits");
+    ).toHaveTextContent("Produtos, Kits & Catálogo");
 
     firstView.unmount();
     render(
@@ -172,7 +176,9 @@ describe("abas do painel de trabalho", () => {
       </PanelShell>,
     );
     expect(
-      screen.getByRole("button", { name: "Desafixar Produtos e kits" }),
+      screen.getByRole("button", {
+        name: "Desafixar Produtos, Kits & Catálogo",
+      }),
     ).toBeInTheDocument();
   });
 });

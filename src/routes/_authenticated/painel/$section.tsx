@@ -12,6 +12,7 @@ import { SettingsPage } from "@/components/panel/settings";
 import { PersonalFinancesPage } from "@/components/panel/personal-finances";
 import { MarketplacesPage } from "@/components/panel/marketplaces";
 import { PublicMenuPage } from "@/components/panel/public-menu";
+import { CrmWorkspacePage } from "@/components/panel/crm-workspace";
 
 export const Route = createFileRoute("/_authenticated/painel/$section")({
   ssr: false,
@@ -40,6 +41,18 @@ function PanelSectionRoute() {
 
   let content;
   switch (section) {
+    case "consultas":
+      content = <CrmWorkspacePage section="consultas" />;
+      break;
+    case "oportunidades":
+      content = <CrmWorkspacePage section="oportunidades" />;
+      break;
+    case "tarefas":
+      content = <CrmWorkspacePage section="tarefas" />;
+      break;
+    case "automacoes":
+      content = <CrmWorkspacePage section="automacoes" />;
+      break;
     case "financas":
       content = (
         <FinancesPage
@@ -95,7 +108,9 @@ function PanelSectionRoute() {
       content = (
         <div className="rounded-3xl border bg-card p-8">
           <h1 className="text-2xl font-bold">Seção não encontrada</h1>
-          <p className="mt-2 text-muted-foreground">Escolha uma opção no menu do painel.</p>
+          <p className="mt-2 text-muted-foreground">
+            Escolha uma opção no menu do painel.
+          </p>
         </div>
       );
   }

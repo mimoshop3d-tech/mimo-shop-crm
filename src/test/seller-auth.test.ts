@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  authorizeIsabelaQuickSession,
   clearAdminSession,
   readPanelProfile,
   readSellerSession,
-  SELLER_SESSION_KEY,
 } from "@/lib/local-session";
 import {
   isAuthorizedSellerEmail,
@@ -18,25 +18,12 @@ describe("autorização da vendedora", () => {
     vi.unstubAllEnvs();
   });
 
-  it("ativa a sessão temporária de Isabela e autoriza a rota do painel", async () => {
+  it("não autoriza o painel por uma sessão local, mesmo com a flag de atalho", async () => {
     vi.stubEnv("VITE_ALLOW_ISABELA_QUICK_LOGIN", "true");
 
-    expect(isIsabelaQuickLoginEnabled()).toBe(true);
-    const quickSession = startIsabelaQuickLogin();
-    expect(quickSession).toEqual({
-      role: "seller",
-      owner: "isabela",
-      isDevBypass: true,
-    });
-    await expect(readAuthorizedSellerSession()).resolves.toEqual(quickSession);
-    expect(JSON.parse(window.localStorage.getItem(SELLER_SESSION_KEY) ?? "{}")).toMatchObject({
-      role: "seller",
-      owner: "isabela",
-      isDevBypass: true,
-    });
-    expect(readPanelProfile()).toBe("Isabela");
-
-    clearAdminSession();
+    expect(isIsabelaQuickLoginEnabled()).toBe(false);
+    expect(() => startIsabelaQuickLogin()).toThrow("desativado");
+    await expect(readAuthorizedSellerSession()).resolves.toBeNull();
     expect(readSellerSession()).toBeNull();
     expect(readPanelProfile()).toBe("Somente leitura");
   });
@@ -49,22 +36,21 @@ describe("autorização da vendedora", () => {
     expect(readSellerSession()).toBeNull();
   });
 
-  it("habilita o atalho em produção quando o Supabase não está configurado", async () => {
+  it("mantém o painel fechado em produção quando o Supabase não está configurado", async () => {
     vi.stubEnv("MODE", "production");
     vi.stubEnv("VITE_ALLOW_ISABELA_QUICK_LOGIN", "");
     vi.stubEnv("VITE_SUPABASE_URL", "");
     vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY", "");
 
-    expect(isIsabelaQuickLoginEnabled()).toBe(true);
-    const session = startIsabelaQuickLogin();
-    expect(session.isDevBypass).toBe(true);
-    await expect(readAuthorizedSellerSession()).resolves.toEqual(session);
-    expect(readPanelProfile()).toBe("Isabela");
+    expect(isIsabelaQuickLoginEnabled()).toBe(false);
+    expect(() => startIsabelaQuickLogin()).toThrow("desativado");
+    await expect(readAuthorizedSellerSession()).resolves.toBeNull();
+    expect(readPanelProfile()).toBe("Somente leitura");
   });
 
   it("encerra um atalho local antigo quando o modo rápido é desligado", async () => {
     vi.stubEnv("VITE_ALLOW_ISABELA_QUICK_LOGIN", "true");
-    startIsabelaQuickLogin();
+    authorizeIsabelaQuickSession();
     vi.stubEnv("VITE_ALLOW_ISABELA_QUICK_LOGIN", "false");
     vi.stubEnv("VITE_SUPABASE_URL", "");
     vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY", "");

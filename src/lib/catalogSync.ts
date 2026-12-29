@@ -50,6 +50,13 @@ export type CatalogLayout = {
   homeHighlights: string[];
 };
 
+const defaultCatalogCollections = [
+  "Escolar",
+  "Pet",
+  "Avulsos",
+  "Empreendedores",
+];
+
 function imageList(value: unknown) {
   return Array.isArray(value)
     ? value.filter((image): image is string => typeof image === "string")
@@ -62,16 +69,81 @@ function stringArray(value: unknown) {
     : [];
 }
 
-function fromCatalogItem(
-  item: Database["public"]["Tables"]["catalog_items"]["Row"],
-): Product {
+function normalizedLabel(value: unknown) {
+  return typeof value === "string"
+    ? value
+        .normalize("NFD")
+        .replace(/\p{Diacritic}/gu, "")
+        .toLocaleLowerCase("pt-BR")
+        .replace(/[^a-z0-9]+/g, " ")
+        .trim()
+    : "";
+}
+
+function canonicalCategory(value: unknown) {
+  const label = normalizedLabel(value);
+  if (/\b(pet|pets)\b/.test(label)) return "Pet";
+  if (label.includes("escolar") || label.includes("volta as aulas"))
+    return "Escolar";
+  if (label.includes("avulso") || label.includes("mimo avulso"))
+    return "Avulsos";
+  if (
+    label.includes("empreendedor") ||
+    label.includes("empresa") ||
+    label.includes("b2b")
+  ) {
+    return "Empreendedores";
+  }
+  if (/\bkits?\b/.test(label)) return "Kits";
+  return undefined;
+}
+
+function isTrue(value: unknown) {
+  return (
+    value === true ||
+    value === 1 ||
+    (typeof value === "string" &&
+      ["true", "1", "sim", "yes"].includes(normalizedLabel(value)))
+  );
+}
+
+function isKitLabel(value: unknown) {
+  return /\bkits?\b/.test(normalizedLabel(value));
+}
+
+export function catalogCollectionIdentity(value: string) {
+  return canonicalCategory(value) ?? normalizedLabel(value);
+}
+
+type CatalogItemRow = Database["public"]["Tables"]["catalog_items"]["Row"] & {
+  category?: unknown;
+  is_kit?: unknown;
+  is_b2b?: unknown;
+};
+
+function fromCatalogItem(item: CatalogItemRow): Product {
   const images = imageList(item.images);
+  const categoryHints = [item.category, item.collection];
+  const matchedCategories = categoryHints.map(canonicalCategory);
+  const category =
+    matchedCategories.find((value) => value && value !== "Kits") ??
+    (matchedCategories.includes("Kits") || isTrue(item.is_kit)
+      ? "Kits"
+      : undefined) ??
+    (typeof item.category === "string" && item.category.trim()
+      ? item.category.trim()
+      : item.collection);
   const collection =
-    item.collection === "Pets" || item.collection === "Pet"
+    category === "Pet"
       ? "PETS"
-      : item.collection === "Escolar" || item.collection === "Volta às aulas"
+      : category === "Escolar"
         ? "VOLTA ÀS AULAS"
-        : item.collection;
+        : category;
+  const itemType = normalizedLabel(item.item_type);
+  const isKit =
+    isTrue(item.is_kit) ||
+    itemType.includes("kit") ||
+    categoryHints.some(isKitLabel);
   return {
     id: item.id,
     user_id: "",
@@ -79,8 +151,8 @@ function fromCatalogItem(
     name: item.name,
     description: item.description,
     collection,
-    category: item.collection,
-    kind: item.item_type,
+    category,
+    kind: isKit ? "kit" : item.item_type,
     status: item.status,
     product_type: "printed_3d",
     image_url: images[0] ?? null,
@@ -111,7 +183,7 @@ function fromCatalogItem(
     safety_notes: null,
     pending_tests: null,
     kit_contents: [],
-    is_b2b: false,
+    is_b2b: isTrue(item.is_b2b) || category === "Empreendedores",
     created_at: item.updated_at,
     updated_at: item.updated_at,
   };
@@ -168,6 +240,39 @@ export async function listCatalogProducts({
     )
     .map(fromCatalogItem);
   return products;
+}
+
+function sameStringArray(left: string[], right: string[]) {
+  return (
+    left.length === right.length &&
+    left.every((value, index) => value === right[index])
+  );
+}
+
+function mergeCatalogLayout(
+  layout: CatalogLayout | null,
+  products: Product[],
+): CatalogLayout {
+  const collections = [...(layout?.collections ?? defaultCatalogCollections)];
+  const identities = new Set(collections.map(catalogCollectionIdentity));
+  for (const product of products) {
+    const category = product.category.trim();
+    const identity = catalogCollectionIdentity(category);
+    if (category && !identities.has(identity)) {
+      collections.push(category);
+      identities.add(identity);
+    }
+  }
+
+  const homeHighlights = [...(layout?.homeHighlights ?? [])];
+  const highlights = new Set(homeHighlights);
+  for (const product of products) {
+    if (product.home_slot && !highlights.has(product.id)) {
+      homeHighlights.push(product.id);
+      highlights.add(product.id);
+    }
+  }
+  return { collections, homeHighlights };
 }
 
 export async function uploadProductImage(file: File): Promise<string> {
@@ -264,14 +369,23 @@ export async function saveCatalogProducts(
           home_slot: product.home_slot ?? null,
           sort_order: product.sort_order ?? index,
           images,
+          is_kit: product.kind === "kit",
           updated_at: now,
         };
       }),
     );
     if (payload.length > 0) {
-      const { error } = await supabase
+      let { error } = await supabase
         .from("catalog_items")
         .upsert(payload, { onConflict: "id" });
+      if (error && isMissingColumn(error, "is_kit")) {
+        const legacyPayload = payload.map(
+          ({ is_kit: _isKit, ...item }) => item,
+        );
+        ({ error } = await supabase
+          .from("catalog_items")
+          .upsert(legacyPayload, { onConflict: "id" }));
+      }
       if (error) throw catalogOperationError(error, "salvar o catálogo");
     }
 
@@ -314,36 +428,79 @@ export async function upsertCatalogProduct(product: Product): Promise<Product> {
   return savedProduct;
 }
 
-export async function loadCatalogLayout(): Promise<CatalogLayout | null> {
+export async function loadCatalogLayout(
+  products: Product[] = [],
+): Promise<CatalogLayout> {
   requireCatalogSupabaseConfig();
   const { data, error } = await supabase
     .from("site_layout")
     .select("collections,home_highlights")
     .eq("id", "default")
     .maybeSingle();
-  if (error) {
+  let currentLayout: CatalogLayout | null;
+  if (error && isMissingColumn(error, "collections")) {
+    const fallback = await supabase
+      .from("site_layout")
+      .select("home_highlights")
+      .eq("id", "default")
+      .maybeSingle();
+    if (fallback.error) {
+      const message = `Não foi possível carregar as configurações do layout: ${fallback.error.message}`;
+      notifyCatalogSyncError(new Error(message));
+      throw new Error(message);
+    }
+    currentLayout = fallback.data
+      ? {
+          collections: [],
+          homeHighlights: stringArray(fallback.data.home_highlights),
+        }
+      : null;
+  } else if (error) {
     const message = `Não foi possível carregar as configurações do layout: ${error.message}`;
     notifyCatalogSyncError(new Error(message));
     throw new Error(message);
+  } else {
+    currentLayout = data
+      ? {
+          collections: stringArray(data.collections),
+          homeHighlights: stringArray(data.home_highlights),
+        }
+      : null;
   }
-  if (!data) return null;
-  return {
-    collections: stringArray(data.collections),
-    homeHighlights: stringArray(data.home_highlights),
-  };
+  const nextLayout = mergeCatalogLayout(currentLayout, products);
+  if (
+    !currentLayout ||
+    !sameStringArray(currentLayout.collections, nextLayout.collections) ||
+    !sameStringArray(currentLayout.homeHighlights, nextLayout.homeHighlights)
+  ) {
+    await saveCatalogLayout(nextLayout);
+  }
+  return nextLayout;
 }
 
 export async function saveCatalogLayout(layout: CatalogLayout): Promise<void> {
   requireCatalogSupabaseConfig();
-  const { error } = await supabase.from("site_layout").upsert(
-    {
-      id: "default",
-      collections: layout.collections,
-      home_highlights: layout.homeHighlights,
-      updated_at: new Date().toISOString(),
-    },
-    { onConflict: "id" },
-  );
+  const payload = {
+    id: "default",
+    collections: layout.collections,
+    home_highlights: layout.homeHighlights,
+    updated_at: new Date().toISOString(),
+  };
+  let { error } = await supabase
+    .from("site_layout")
+    .upsert(payload, { onConflict: "id" });
+  if (error && isMissingColumn(error, "collections")) {
+    ({ error } = await supabase
+      .from("site_layout")
+      .upsert(
+        {
+          id: "default",
+          home_highlights: layout.homeHighlights,
+          updated_at: payload.updated_at,
+        },
+        { onConflict: "id" },
+      ));
+  }
   if (error) {
     const message = `Não foi possível salvar as configurações do layout: ${error.message}`;
     notifyCatalogSyncError(new Error(message));
@@ -352,6 +509,21 @@ export async function saveCatalogLayout(layout: CatalogLayout): Promise<void> {
   if (typeof window !== "undefined") {
     window.dispatchEvent(new CustomEvent(CATALOG_SYNC_SUCCESS_EVENT));
   }
+}
+
+function isMissingColumn(error: unknown, column: string) {
+  const message =
+    error && typeof error === "object" && "message" in error
+      ? String(error.message)
+      : "";
+  return (
+    new RegExp(`Could not find the ['"]${column}['"] column`, "i").test(
+      message,
+    ) ||
+    new RegExp(`column\\s+(?:["']?[\\w]+["']?\\.)?["']?${column}["']?\\s+(?:of relation|does not exist)`, "i").test(
+      message,
+    )
+  );
 }
 
 export async function syncCatalogProduct(product: Product): Promise<Product> {

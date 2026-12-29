@@ -1,20 +1,28 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState, type FormEvent } from "react";
-import { Mail } from "lucide-react";
-import { LovableMark } from "@lovable.dev/cloud-auth-js/react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Eye,
+  EyeOff,
+  LockKeyhole,
+  Mail,
+} from "lucide-react";
 import { z } from "zod";
 import { isSupabaseConfigured, supabase } from "@/integrations/supabase/client";
 import { Brand, GoogleMark } from "@/components/brand";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
 import { FormError } from "@/components/form-fields";
-import {
-  isIsabelaQuickLoginEnabled,
-  readAuthorizedSellerSession,
-  startIsabelaQuickLogin,
-} from "@/lib/sellerAuth";
+import { readAuthorizedSellerSession } from "@/lib/sellerAuth";
 import { clearAdminSession } from "@/lib/local-session";
+import {
+  getRememberedAdminEmail,
+  saveAdminLoginPreference,
+  shouldRememberAdminSession,
+} from "@/integrations/supabase/adminAuthStorage";
 
 const searchSchema = z.object({ access: z.string().optional() });
 
@@ -23,8 +31,14 @@ export const Route = createFileRoute("/entrar")({
   head: () => ({
     meta: [
       { title: "Entrar no painel — Mimo Shop — Impressão 3D" },
-      { name: "description", content: "Acesso privado da vendedora ao painel da Mimo Shop." },
-      { property: "og:title", content: "Entrar no painel — Mimo Shop — Impressão 3D" },
+      {
+        name: "description",
+        content: "Acesso privado da vendedora ao painel da Mimo Shop.",
+      },
+      {
+        property: "og:title",
+        content: "Entrar no painel — Mimo Shop — Impressão 3D",
+      },
       {
         property: "og:description",
         content: "Acesso privado da vendedora ao painel da Mimo Shop.",
@@ -39,12 +53,13 @@ export const Route = createFileRoute("/entrar")({
 function LoginPage() {
   const navigate = useNavigate();
   const { access } = Route.useSearch();
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(getRememberedAdminEmail);
   const [password, setPassword] = useState("");
+  const [rememberMe, setRememberMe] = useState(shouldRememberAdminSession);
+  const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string>();
   const [success, setSuccess] = useState<string>();
-  const quickLoginEnabled = isIsabelaQuickLoginEnabled();
 
   useEffect(() => {
     if (!isSupabaseConfigured()) return;
@@ -62,7 +77,9 @@ function LoginPage() {
               setMessage("Acesso restrito à administração da Mimo Shop.");
             }
           })
-          .catch(() => setMessage("Não foi possível validar o acesso à administração."));
+          .catch(() =>
+            setMessage("Não foi possível validar o acesso à administração."),
+          );
       }
     });
     return () => subscription.unsubscribe();
@@ -74,14 +91,20 @@ function LoginPage() {
     setMessage(undefined);
     setSuccess(undefined);
     if (!isSupabaseConfigured()) {
-      setMessage("O acesso por e-mail precisa do Supabase. Use o atalho local da Isabela.");
+      setMessage(
+        "O acesso está indisponível no momento. Tente novamente mais tarde.",
+      );
       setBusy(false);
       return;
     }
     try {
-      const { error } = await supabase.auth.signInWithPassword({ email, password });
+      saveAdminLoginPreference(email, rememberMe);
+      const { error } = await supabase.auth.signInWithPassword({
+        email,
+        password,
+      });
       if (error) {
-        setMessage("E-mail ou senha não conferem. Confira os dados e tente novamente.");
+        setMessage(translateSupabaseAuthError(error.message));
       } else {
         const seller = await readAuthorizedSellerSession();
         if (!seller) {
@@ -93,45 +116,30 @@ function LoginPage() {
         }
       }
     } catch {
-      setMessage("Não foi possível validar o acesso à administração.");
+      setMessage("Não foi possível concluir o acesso. Tente novamente.");
     } finally {
       setBusy(false);
     }
   }
 
-  async function quickLogin() {
+  async function socialLogin() {
     setBusy(true);
     setMessage(undefined);
-    try {
-      startIsabelaQuickLogin();
-      await navigate({ to: "/painel" });
-    } catch (error) {
-      setMessage(
-        error instanceof Error ? error.message : "Não foi possível iniciar o modo edição.",
-      );
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function socialLogin(provider: "google" | "lovable") {
-    setBusy(true);
-    setMessage(undefined);
-    if (provider === "lovable") {
-      setMessage("O acesso Lovable ainda não está configurado neste ambiente.");
-      setBusy(false);
-      return;
-    }
     if (!isSupabaseConfigured()) {
-      setMessage("O acesso Google precisa do Supabase. Use o atalho local da Isabela.");
+      setMessage("O acesso Google precisa de uma conta Supabase configurada.");
       setBusy(false);
       return;
     }
-    const { error } = await supabase.auth.signInWithOAuth({
-      provider,
-      options: { redirectTo: `${window.location.origin}/painel` },
-    });
-    if (error) {
+    try {
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: { redirectTo: `${window.location.origin}/painel` },
+      });
+      if (error) {
+        setMessage("Não foi possível abrir o acesso. Tente novamente.");
+        setBusy(false);
+      }
+    } catch {
       setMessage("Não foi possível abrir o acesso. Tente novamente.");
       setBusy(false);
     }
@@ -145,58 +153,68 @@ function LoginPage() {
       return;
     }
     if (!isSupabaseConfigured()) {
-      setMessage("A recuperação por e-mail precisa do Supabase. Use o atalho local da Isabela.");
+      setMessage(
+        "A recuperação por e-mail precisa de uma conta Supabase configurada.",
+      );
       return;
     }
     setBusy(true);
-    const { error } = await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: `${window.location.origin}/redefinir-senha`,
-    });
-    if (error) setMessage("Não foi possível enviar o link agora. Tente novamente.");
-    else
-      setSuccess("Se o e-mail estiver autorizado, você receberá um link para redefinir a senha.");
-    setBusy(false);
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(email, {
+        redirectTo: `${window.location.origin}/redefinir-senha`,
+      });
+      if (error)
+        setMessage("Não foi possível enviar o link agora. Tente novamente.");
+      else
+        setSuccess(
+          "Se o e-mail estiver autorizado, você receberá um link para redefinir a senha.",
+        );
+    } catch {
+      setMessage("Não foi possível enviar o link agora. Tente novamente.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
-    <main className="grid min-h-screen lg:grid-cols-[1.05fr_0.95fr]">
-      <section className="relative hidden overflow-hidden bg-secondary p-12 lg:flex lg:flex-col lg:justify-between">
-        <Brand />
-        <div className="max-w-xl">
-          <p className="mb-4 text-sm font-bold uppercase tracking-[0.18em] text-secondary-foreground">
-            seu negócio, com calma e clareza
-          </p>
-          <h1 className="text-balance text-5xl font-extrabold leading-[1.05]">
-            Cuide dos pedidos. Guarde cada conquista.
-          </h1>
-          <p className="mt-6 max-w-lg text-lg leading-relaxed text-secondary-foreground">
-            Finanças, produtos, estoque e personalizações em um espaço só seu.
-          </p>
-        </div>
-        <div className="grid grid-cols-3 gap-3 text-sm font-semibold text-secondary-foreground">
-          <span className="rounded-2xl bg-card/60 p-4">Caixa separado do lucro</span>
-          <span className="rounded-2xl bg-card/60 p-4">Prévia antes de imprimir</span>
-          <span className="rounded-2xl bg-card/60 p-4">Dados protegidos</span>
-        </div>
+    <main className="login-page grid min-h-screen lg:grid-cols-2">
+      <section className="login-mobile-visual lg:hidden">
+        <Brand className="mb-6" />
+        <h1 className="max-w-sm text-balance text-3xl font-extrabold leading-tight">
+          Cuide dos pedidos. Guarde cada conquista.
+        </h1>
       </section>
-      <section className="flex items-center justify-center px-5 py-10 sm:px-10">
-        <div className="w-full max-w-md">
-          <Brand className="mb-8 lg:hidden" />
-          <p className="text-sm font-bold uppercase tracking-[0.16em] text-primary">área privada</p>
-          <h2 className="mt-2 text-3xl font-extrabold">Entrar no painel</h2>
-          <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-            Acesso somente para a vendedora. Não há cadastro público.
+      <section
+        aria-label="Mimo Shop: impressão 3D, produção e embalagens"
+        className="login-visual hidden lg:block"
+      />
+      <section className="login-content flex items-center justify-center px-4 py-8 sm:px-8 lg:min-h-screen lg:px-10 lg:py-8">
+        <div className="login-card w-full max-w-lg rounded-[1.75rem] border p-6 sm:p-9 lg:p-10">
+          <div className="mb-7 flex flex-col items-start gap-5">
+            <Brand className="lg:hidden" />
+            <span className="login-badge inline-flex items-center gap-2 rounded-full px-3.5 py-2 text-xs font-bold uppercase tracking-wide sm:text-sm">
+              <LockKeyhole className="size-4" />
+              Área privada · Gestão interna
+            </span>
+          </div>
+          <h2 className="text-3xl font-extrabold tracking-tight sm:text-4xl">
+            Entrar no painel
+          </h2>
+          <p className="mt-3 text-sm leading-relaxed text-muted-foreground sm:text-base">
+            Acesso exclusivo para a vendedora. Não há cadastro público.
           </p>
           {access === "denied" && (
-            <div className="mt-6">
+            <div className="mt-5">
               <FormError message="Acesso restrito à administração da Mimo Shop." />
             </div>
           )}
-          <form onSubmit={passwordLogin} className="mt-8 space-y-5">
+          <form onSubmit={passwordLogin} className="mt-7 space-y-5">
             <div className="space-y-2">
-              <Label htmlFor="email">E-mail</Label>
+              <Label htmlFor="email" className="text-sm font-semibold">
+                E-mail
+              </Label>
               <div className="relative">
-                <Mail className="absolute left-3 top-3.5 size-4 text-muted-foreground" />
+                <Mail className="absolute left-4 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   id="email"
                   type="email"
@@ -204,30 +222,61 @@ function LoginPage() {
                   required
                   value={email}
                   onChange={(event) => setEmail(event.target.value)}
-                  className="min-h-11 bg-card pl-10"
+                  className="login-input pl-11"
                 />
               </div>
             </div>
             <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <Label htmlFor="password">Senha</Label>
+                <Label htmlFor="password" className="text-sm font-semibold">
+                  Senha
+                </Label>
                 <button
                   type="button"
                   onClick={forgotPassword}
-                  className="text-xs font-semibold text-primary underline-offset-4 hover:underline"
+                  className="text-xs font-semibold text-primary underline-offset-4 hover:underline sm:text-sm"
                 >
-                  Esqueci a senha
+                  Esqueci minha senha
                 </button>
               </div>
-              <Input
-                id="password"
-                type="password"
-                autoComplete="current-password"
-                required
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                className="min-h-11 bg-card"
+              <div className="relative">
+                <LockKeyhole className="absolute left-4 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  id="password"
+                  type={showPassword ? "text" : "password"}
+                  autoComplete="current-password"
+                  required
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  className="login-input pl-11 pr-12"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((visible) => !visible)}
+                  aria-label={showPassword ? "Ocultar senha" : "Mostrar senha"}
+                  aria-pressed={showPassword}
+                  className="absolute right-3 top-1/2 grid size-8 -translate-y-1/2 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {showPassword ? (
+                    <EyeOff className="size-4" />
+                  ) : (
+                    <Eye className="size-4" />
+                  )}
+                </button>
+              </div>
+            </div>
+            <div className="flex items-center gap-2.5">
+              <Checkbox
+                id="remember-admin-session"
+                checked={rememberMe}
+                onCheckedChange={(checked) => setRememberMe(checked === true)}
               />
+              <Label
+                htmlFor="remember-admin-session"
+                className="cursor-pointer text-sm font-normal text-foreground"
+              >
+                Lembrar de mim neste dispositivo
+              </Label>
             </div>
             <FormError message={message} />
             {success && (
@@ -238,27 +287,23 @@ function LoginPage() {
                 {success}
               </p>
             )}
-            <Button type="submit" size="lg" className="w-full" disabled={busy}>
-              {busy ? "Aguarde…" : "Entrar com e-mail"}
+            <Button
+              type="submit"
+              size="lg"
+              className="login-submit w-full"
+              disabled={busy}
+            >
+              {busy ? (
+                "Aguarde…"
+              ) : (
+                <>
+                  Entrar no painel
+                  <ArrowRight className="size-4" />
+                </>
+              )}
             </Button>
           </form>
-          {quickLoginEnabled && (
-            <div className="mt-5 rounded-2xl border border-[#3B2054]/15 bg-[#FDFDC9]/70 p-4">
-              <p className="mb-3 text-sm text-[#3B2054]">
-                Atalho temporário disponível somente para edição local.
-              </p>
-              <Button
-                type="button"
-                variant="outline"
-                className="w-full border-[#3B2054]/30 text-[#3B2054]"
-                onClick={quickLogin}
-                disabled={busy}
-              >
-                Entrar como Isabela (modo edição)
-              </Button>
-            </div>
-          )}
-          <div className="my-6 flex items-center gap-3 text-xs text-muted-foreground">
+          <div className="login-divider my-6 flex items-center gap-3 text-xs text-muted-foreground">
             <span className="h-px flex-1 bg-border" />
             ou
             <span className="h-px flex-1 bg-border" />
@@ -268,31 +313,40 @@ function LoginPage() {
               type="button"
               variant="outline"
               size="lg"
-              className="w-full border-[#747775] bg-white text-[#1F1F1F] hover:bg-white/90"
-              onClick={() => socialLogin("google")}
+              className="login-google w-full bg-white"
+              onClick={socialLogin}
               disabled={busy}
             >
               <GoogleMark />
               Entrar com Google
             </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="lg"
-              className="w-full bg-card"
-              onClick={() => socialLogin("lovable")}
-              disabled={busy}
-            >
-              <LovableMark className="size-[18px]" />
-              Entrar com Lovable
-            </Button>
           </div>
-          <p className="mt-8 text-center text-xs leading-relaxed text-muted-foreground">
-            O primeiro acesso precisa ser preparado para o seu e-mail. Depois, use a forma de
-            entrada que preferir.
-          </p>
+          <div className="mt-7 flex flex-col items-center gap-5">
+            <Link
+              to="/loja"
+              className="inline-flex items-center gap-2 rounded-md text-sm font-medium text-foreground hover:text-primary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <ArrowLeft className="size-4" />
+              Voltar para a loja pública
+            </Link>
+            <p className="inline-flex items-center gap-2 text-center text-xs leading-relaxed text-muted-foreground">
+              <LockKeyhole className="size-3.5 shrink-0" />
+              Acesso restrito à administração da Mimo Shop
+            </p>
+          </div>
         </div>
       </section>
     </main>
   );
+}
+
+function translateSupabaseAuthError(message: string) {
+  switch (message.toLowerCase().trim()) {
+    case "invalid login credentials":
+      return "E-mail ou senha inválidos.";
+    case "email not confirmed":
+      return "Confirme seu e-mail antes de entrar.";
+    default:
+      return "Não foi possível entrar. Confira seus dados e tente novamente.";
+  }
 }

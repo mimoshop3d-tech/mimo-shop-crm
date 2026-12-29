@@ -4,17 +4,22 @@ import {
   Archive,
   ArrowLeft,
   CalendarDays,
+  Check,
   ChevronLeft,
   ChevronRight,
+  ClipboardList,
   Copy,
   ImageIcon,
+  Images,
   PackageOpen,
   Pause,
   Pencil,
   Play,
   Plus,
+  Printer,
   Star,
   Trash2,
+  Truck,
   Download,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -67,6 +72,7 @@ import { ReferenceLibrary } from "./reference-library";
 import { MonthPicker } from "./month-picker";
 import {
   ensureCatalogImageUrl,
+  catalogCollectionIdentity,
   loadCatalogLayout,
   saveCatalogProducts,
   saveCatalogLayout,
@@ -129,7 +135,7 @@ type FormState = {
 const blank: FormState = {
   name: "",
   description: "",
-  collection: "PETS",
+  collection: "VOLTA ÀS AULAS",
   category: "Escolar",
   kind: "product",
   status: "idea",
@@ -237,7 +243,7 @@ function fromProduct(product: Product, collections: string[]): FormState {
     ...(product.template_id ? { templateId: product.template_id } : {}),
     name: product.name,
     description: product.description,
-    collection: product.collection as FormState["collection"],
+    collection: product.collection === "PETS" ? "PETS" : "VOLTA ÀS AULAS",
     category: collections.includes(product.category)
       ? product.category
       : product.category === "Empresas"
@@ -441,6 +447,30 @@ function lines(value: string) {
     .filter(Boolean);
 }
 
+function mergeCollectionOptions(...groups: string[][]) {
+  const options: string[] = [];
+  const identities = new Set<string>();
+  for (const value of groups.flat()) {
+    const label = value.trim();
+    const identity = catalogCollectionIdentity(label);
+    if (label && !identities.has(identity)) {
+      options.push(label);
+      identities.add(identity);
+    }
+  }
+  return options;
+}
+
+function collectionForCategory(
+  category: string,
+  fallback: FormState["collection"],
+): FormState["collection"] {
+  const identity = catalogCollectionIdentity(category);
+  if (identity === "pet") return "PETS";
+  if (identity === "escolar") return "VOLTA ÀS AULAS";
+  return fallback;
+}
+
 export function CatalogPage({
   collection,
   status,
@@ -463,6 +493,8 @@ export function CatalogPage({
   const [error, setError] = useState<string>();
   const [photoError, setPhotoError] = useState<string>();
   const [collectionDraft, setCollectionDraft] = useState("");
+  const [collectionCreatorOpen, setCollectionCreatorOpen] = useState(false);
+  const [activeFormSection, setActiveFormSection] = useState("dados");
   const [layout, setLayout] = useState<CatalogLayout | null>(null);
   const [layoutError, setLayoutError] = useState<string>();
   const [titleEditing, setTitleEditing] = useState(false);
@@ -474,17 +506,23 @@ export function CatalogPage({
   });
   const draggedPhoto = useRef<number | null>(null);
   const initialForm = useRef<FormState>(blank);
-  const collections =
-    layout?.collections ?? data.catalogCollections ?? ["Escolar", "Pet", "Avulsos", "Empreendedores"];
+  const collections = mergeCollectionOptions(
+    layout?.collections ?? [],
+    data.catalogCollections ?? [],
+    ["Escolar", "Pet", "Avulsos", "Empreendedores"],
+  );
   const homeHighlights =
     layout?.homeHighlights ??
     syncedProducts.filter((product) => product.home_slot).map((product) => product.id);
   useEffect(() => {
     let active = true;
-    if (isCatalogSupabaseConfigured) {
-      void loadCatalogLayout()
+    if (isCatalogSupabaseConfigured && !catalogLoading && !catalogError) {
+      void loadCatalogLayout(syncedProducts)
         .then((savedLayout) => {
-          if (active && savedLayout) setLayout(savedLayout);
+          if (active) {
+            setLayout(savedLayout);
+            setLayoutError(undefined);
+          }
         })
         .catch((loadError: unknown) => {
           if (active) {
@@ -499,7 +537,7 @@ export function CatalogPage({
     return () => {
       active = false;
     };
-  }, []);
+  }, [catalogError, catalogLoading, syncedProducts]);
   useEffect(() => {
     setTitleDraft(data.catalogTitle ?? DEFAULT_CATALOG_TITLE);
   }, [data.catalogTitle]);
@@ -517,6 +555,9 @@ export function CatalogPage({
     initialForm.current = blank;
     setError(undefined);
     setPhotoError(undefined);
+    setCollectionDraft("");
+    setCollectionCreatorOpen(false);
+    setActiveFormSection("dados");
   }
 
   const save = useMutation({
@@ -680,7 +721,9 @@ export function CatalogPage({
           ? item.product?.category === "Empreendedores" && item.product.is_b2b
           : collection === "Avulsos"
             ? item.product?.category === "Avulsos"
-          : source.collection === collection)) &&
+            : collection === "PETS" || collection === "VOLTA ÀS AULAS"
+              ? source.collection === collection
+              : item.product?.category === collection)) &&
       (status === "all" || source.status === status)
     );
   });
@@ -724,9 +767,13 @@ export function CatalogPage({
   }
 
   async function addCollection() {
-    const value = collectionDraft.trim();
-    if (!value) return;
-    const next = [...new Set([...collections, value])];
+    const label = collectionDraft.trim().replace(/\s+/g, " ");
+    if (!label) return;
+    const existing = collections.find(
+      (item) => catalogCollectionIdentity(item) === catalogCollectionIdentity(label),
+    );
+    const value = existing ?? label;
+    const next = existing ? collections : [...collections, value];
     try {
       const nextLayout = { collections: next, homeHighlights };
       await saveCatalogLayout(nextLayout);
@@ -734,33 +781,18 @@ export function CatalogPage({
         data: { collections: next },
       });
       setLayout(nextLayout);
-      setForm({ ...form, category: value });
+      setForm((current) => ({
+        ...current,
+        category: value,
+        collection: collectionForCategory(value, current.collection),
+      }));
       setCollectionDraft("");
-      toast.success("Linha adicionada.");
+      setCollectionCreatorOpen(false);
+      toast.success(existing ? "Coleção já existente selecionada." : "Coleção adicionada.");
     } catch (saveError) {
       toast.error(
         saveError instanceof Error ? saveError.message : "Não foi possível criar a linha.",
       );
-    }
-  }
-
-  async function renameCollection() {
-    const value = window.prompt("Novo nome para esta linha:", form.category)?.trim();
-    if (!value || value === form.category) return;
-    try {
-      const nextLayout = {
-        collections: [...new Set(collections.map((item) => (item === form.category ? value : item)))],
-        homeHighlights,
-      };
-      await saveCatalogLayout(nextLayout);
-      await localPanelActions.renameCatalogCollection({
-        data: { from: form.category, to: value },
-      });
-      setLayout(nextLayout);
-      setForm({ ...form, category: value });
-      toast.success("Linha renomeada.");
-    } catch (saveError) {
-      toast.error(saveError instanceof Error ? saveError.message : "Não foi possível renomear.");
     }
   }
 
@@ -1085,7 +1117,21 @@ export function CatalogPage({
             ["Avulsos", "Avulsos"],
             ["Empreendedores", "Empreendedores"],
           ] as const
-        ).map(([value, label]) => (
+        )
+          .concat(
+            collections
+              .filter(
+                (value) =>
+                  ![
+                    "pet",
+                    "escolar",
+                    "avulsos",
+                    "empreendedores",
+                  ].includes(catalogCollectionIdentity(value)),
+              )
+              .map((value) => [value, value] as const),
+          )
+          .map(([value, label]) => (
           <button
             key={value}
             type="button"
@@ -1100,7 +1146,7 @@ export function CatalogPage({
           >
             {label}
           </button>
-        ))}
+          ))}
       </div>
       <div className={collection === "Empreendedores" ? "hidden" : undefined}>
       {!canEdit && (
@@ -1151,6 +1197,12 @@ export function CatalogPage({
                   const isTemplate = !item.product;
                   const itemImages = item.product ? productImages(item.product) : [];
                   const coverImage = itemImages[0] ?? null;
+                  const incomplete =
+                    !!item.product &&
+                    ((!item.product.is_b2b &&
+                      (item.product.sale_price === null ||
+                        item.product.sale_price === undefined)) ||
+                      itemImages.length === 0);
                   return (
                     <article
                       key={item.key}
@@ -1190,7 +1242,14 @@ export function CatalogPage({
                       </div>
                       <div className="p-5">
                         <div className="flex items-center justify-between gap-2">
-                          <StatusBadge status={source.status} />
+                          <div className="flex flex-wrap items-center gap-2">
+                            <StatusBadge status={source.status} />
+                            {incomplete && (
+                              <span className="rounded-full bg-amber-50 px-2.5 py-1 text-[10px] font-bold text-amber-800">
+                                Dados incompletos
+                              </span>
+                            )}
+                          </div>
                           <span className="text-xs font-semibold text-muted-foreground">
                             {item.product?.category ??
                               (source.kind === "kit" ? "Kit" : collectionLabels[source.collection])}
@@ -1314,15 +1373,19 @@ export function CatalogPage({
             }
           }}
         >
-          <div className="mx-auto max-w-5xl rounded-2xl border border-[#E6E0EE] bg-white text-[#3B2054] shadow-lg">
-            <header className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-4 border-b border-[#E6E0EE] bg-white/95 px-5 py-4 backdrop-blur sm:px-8">
+          <div className="mx-auto max-w-5xl rounded-2xl border border-[#E6E0EE] bg-white text-[#3B2054]">
+            <header className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E6E0EE] bg-white px-5 py-4 sm:px-8">
               <div>
                 <h2 id="catalog-editor-title" className="text-xl font-extrabold">
                   {form.id ? "Editar produto ou kit" : "Cadastrar produto ou kit"}
                 </h2>
-                <p className="mt-1 text-sm text-[#3B2054]/70">
-                  Campos sem informação ficam como “Dados incompletos”. Nada é calculado com valores
-                  inventados.
+                <p className="mt-1 text-sm leading-relaxed text-[#3B2054]/70">
+                  <span className="block">
+                    Preencha as informações do produto ou kit para disponibilizar no catálogo.
+                  </span>
+                  <span className="block">
+                    Campos sem informação são marcados como "Dados incompletos".
+                  </span>
                 </p>
               </div>
               <Button type="button" variant="outline" onClick={closeEditor}>
@@ -1331,215 +1394,252 @@ export function CatalogPage({
               </Button>
             </header>
             <form id="catalog-item-form" onSubmit={submit} className="flex flex-col">
-              <fieldset disabled={!canEdit} className="space-y-5 px-5 py-5 sm:px-8">
-                <nav className="sticky top-0 z-10 flex gap-2 overflow-x-auto bg-white py-1 text-xs font-bold">
+              <fieldset disabled={!canEdit} className="space-y-5 px-5 py-5 pb-28 sm:px-8">
+                <nav
+                  aria-label="Seções do formulário"
+                  className="sticky top-0 z-10 flex gap-5 overflow-x-auto border-b border-[#E6E0EE] bg-white py-1 text-sm font-semibold"
+                >
                   {[
-                    ["#fotos", "Fotos e capa"],
-                    ["#dados", "Dados e preço"],
-                    ["#envio", "Embalagem e envio"],
-                    ["#producao", "Produção e 3D"],
-                  ].map(([href, label]) => (
-                    <a
-                      className="shrink-0 rounded-full border border-[#C69FD5]/50 bg-white/80 px-3 py-2"
-                      href={href}
-                      key={href}
+                    { id: "dados", label: "Dados e preço", icon: ClipboardList },
+                    { id: "fotos", label: "Fotos e capa", icon: Images },
+                    { id: "envio", label: "Embalagem e envio", icon: Truck },
+                    { id: "producao", label: "Produção e 3D", icon: Printer },
+                  ].map(({ id, label, icon: Icon }) => (
+                    <button
+                      type="button"
+                      key={id}
+                      aria-current={activeFormSection === id ? "page" : undefined}
+                      onClick={() => {
+                        setActiveFormSection(id);
+                        document.getElementById(id)?.scrollIntoView({
+                          behavior: "smooth",
+                          block: "start",
+                        });
+                      }}
+                      className={`inline-flex shrink-0 items-center gap-2 border-b-2 px-1 py-3 transition-colors ${
+                        activeFormSection === id
+                          ? "border-[#3B2054] text-[#3B2054]"
+                          : "border-transparent text-[#3B2054]/60 hover:text-[#3B2054]"
+                      }`}
                     >
+                      <Icon className="size-4" />
                       {label}
-                    </a>
+                    </button>
                   ))}
                 </nav>
                 <section
                   id="dados"
-                  className="grid scroll-mt-16 gap-4 rounded-2xl border border-[#C69FD5]/30 bg-white/45 p-4 sm:grid-cols-2"
+                  className="scroll-mt-16 rounded-2xl border border-[#E6E0EE] bg-white p-5"
                 >
-                  <h3 className="font-extrabold sm:col-span-2">Dados e preço</h3>
-                  <div className="grid gap-4 sm:col-span-2 sm:grid-cols-2">
-                    <TextField
-                      label="Nome"
-                      required
-                      value={form.name}
-                      onChange={(e) => setForm({ ...form, name: e.target.value })}
-                    />
-                    <Field label="Linha do catálogo / Coleção">
-                      <div className="flex gap-2">
-                        <Select
-                          value={form.category}
-                          onValueChange={(value) =>
-                            setForm({
-                              ...form,
-                              category: value,
-                              ...(value === "Escolar"
-                                ? { collection: "VOLTA ÀS AULAS" as const }
-                                : {}),
-                              ...(value === "Pet" ? { collection: "PETS" as const } : {}),
-                            })
-                          }
-                        >
-                          <SelectTrigger className="min-h-11 flex-1">
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {collections.map((value) => (
-                              <SelectItem key={value} value={value}>
-                                {value}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="icon"
-                          onClick={renameCollection}
-                          aria-label="Renomear linha selecionada"
-                        >
-                          <Pencil />
-                        </Button>
-                      </div>
-                      <div className="mt-2 flex gap-2">
-                        <input
-                          value={collectionDraft}
-                          onChange={(event) => setCollectionDraft(event.target.value)}
-                          placeholder="Nova linha"
-                          className="min-h-10 min-w-0 flex-1 rounded-md border bg-background px-3 text-sm"
-                          aria-label="Nome da nova linha"
-                        />
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="icon"
-                          onClick={() => void addCollection()}
-                          aria-label="Criar linha"
-                        >
-                          <Plus />
-                        </Button>
-                      </div>
-                    </Field>
-                    <Field label="Coleção">
-                      <Select
-                        value={form.collection}
-                        onValueChange={(value: FormState["collection"]) =>
-                          setForm({ ...form, collection: value })
-                        }
-                      >
-                        <SelectTrigger className="min-h-11">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="PETS">Pets</SelectItem>
-                          <SelectItem value="VOLTA ÀS AULAS">Volta às aulas</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </Field>
-                    <Field label="Status">
-                      <Select
-                        value={form.status}
-                        onValueChange={(value: FormState["status"]) =>
-                          setForm({ ...form, status: value })
-                        }
-                      >
-                        <SelectTrigger className="min-h-11">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {[
-                            "idea",
-                            "prototype",
-                            "approved",
-                            "published",
-                            "draft",
-                            "paused",
-                            "archived",
-                          ].map((key) => (
-                            <SelectItem key={key} value={key}>
-                              {statusLabels[key]}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </Field>
-                    <label className="flex items-center gap-2 text-sm font-semibold">
-                      <Checkbox
-                        checked={form.homeSlot === "home"}
-                        onCheckedChange={(checked) =>
-                          setForm({ ...form, homeSlot: checked === true ? "home" : null })
-                        }
-                      />
-                      Destacar na Home
-                    </label>
-                    <Field label="Tipo de item">
-                      <Select
-                        value={form.kind}
-                        onValueChange={(value: FormState["kind"]) =>
-                          setForm({ ...form, kind: value })
-                        }
-                      >
-                        <SelectTrigger className="min-h-11">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="product">Produto</SelectItem>
-                          <SelectItem value="kit">Kit</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </Field>
-                    <Field label="Composição">
-                      <div className="flex min-h-11 items-center rounded-md border bg-muted px-3 text-sm font-semibold">
-                        Impresso em 3D
-                      </div>
-                    </Field>
-                    <AreaField
-                      className="sm:col-span-2"
-                      label="Descrição"
-                      value={form.description}
-                      onChange={(e) => setForm({ ...form, description: e.target.value })}
-                    />
-                    <TextField
-                      label="Preço de venda (R$)"
-                      inputMode="decimal"
-                      value={form.salePrice}
-                      onChange={(e) => setForm({ ...form, salePrice: e.target.value })}
-                      onBlur={() =>
-                        setForm((current) => ({
-                          ...current,
-                          salePrice: Number.isFinite(nullableNumber(current.salePrice))
-                            ? formatPrice(nullableNumber(current.salePrice))
-                            : current.salePrice,
-                        }))
-                      }
-                    />
-                    <label className="flex items-center gap-2 text-sm font-semibold">
-                      <Checkbox
-                        checked={form.isB2b}
-                        onCheckedChange={(checked) =>
-                          setForm({ ...form, isB2b: checked === true })
-                        }
-                      />
-                      Preço B2B: orçamento sob consulta
-                    </label>
-                    {form.kind === "kit" && (
+                  <div className="grid gap-8 lg:grid-cols-2">
+                    <div className="space-y-5">
                       <TextField
-                        label="Soma avulsa do kit (R$)"
-                        inputMode="decimal"
-                        value={form.individualPrice}
-                        onChange={(e) => setForm({ ...form, individualPrice: e.target.value })}
-                        onBlur={() =>
-                          setForm((current) => ({
-                            ...current,
-                            individualPrice: Number.isFinite(
-                              nullableNumber(current.individualPrice),
-                            )
-                              ? formatPrice(nullableNumber(current.individualPrice))
-                              : current.individualPrice,
-                          }))
+                        label="Nome do produto ou kit"
+                        hint="Ex: Chaveiro Bloco Lucas"
+                        placeholder="Digite o nome do produto ou kit"
+                        required
+                        value={form.name}
+                        onChange={(event) => setForm({ ...form, name: event.target.value })}
+                      />
+                      <Field label="Coleção / Linha do catálogo">
+                        <div className="flex flex-wrap gap-2">
+                          <Select
+                            value={form.category}
+                            onValueChange={(value) =>
+                              setForm((current) => ({
+                                ...current,
+                                category: value,
+                                collection: collectionForCategory(value, current.collection),
+                              }))
+                            }
+                          >
+                            <SelectTrigger className="min-h-11 min-w-0 flex-1 border-[#E6E0EE] bg-white">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {collections.map((value) => (
+                                <SelectItem key={value} value={value}>
+                                  {value}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            className="min-h-11 border-[#E6E0EE]"
+                            onClick={() => setCollectionCreatorOpen((current) => !current)}
+                          >
+                            <Plus />
+                            Criar nova coleção
+                          </Button>
+                        </div>
+                        {collectionCreatorOpen && (
+                          <div className="mt-3 space-y-2 rounded-xl border border-[#E6E0EE] bg-[#FAF9FC] p-3">
+                            <p className="text-sm font-bold">Nova Coleção:</p>
+                            <div className="flex flex-wrap gap-2">
+                              <input
+                                value={collectionDraft}
+                                onChange={(event) => setCollectionDraft(event.target.value)}
+                                onKeyDown={(event) => {
+                                  if (event.key === "Enter") {
+                                    event.preventDefault();
+                                    void addCollection();
+                                  }
+                                }}
+                                placeholder="Digite o nome da nova coleção..."
+                                className="min-h-11 min-w-0 flex-1 rounded-md border border-[#E6E0EE] bg-white px-3 text-sm"
+                                aria-label="Nome da nova coleção"
+                              />
+                              <Button
+                                type="button"
+                                variant="outline"
+                                className="min-h-11 border-[#E6E0EE]"
+                                disabled={!collectionDraft.trim()}
+                                onClick={() => void addCollection()}
+                              >
+                                <Plus />
+                                Adicionar
+                              </Button>
+                            </div>
+                          </div>
+                        )}
+                      </Field>
+                      <Field label="Preço de venda (R$)">
+                        <div className="flex min-h-11 items-center rounded-md border border-[#E6E0EE] bg-white focus-within:ring-1 focus-within:ring-[#3B2054]">
+                          <span className="px-3 text-sm font-semibold text-[#3B2054]/60">R$</span>
+                          <input
+                            aria-label="Preço de venda (R$)"
+                            inputMode="decimal"
+                            value={form.salePrice}
+                            onChange={(event) =>
+                              setForm({ ...form, salePrice: event.target.value })
+                            }
+                            onBlur={() =>
+                              setForm((current) => ({
+                                ...current,
+                                salePrice: Number.isFinite(nullableNumber(current.salePrice))
+                                  ? formatPrice(nullableNumber(current.salePrice))
+                                  : current.salePrice,
+                              }))
+                            }
+                            className="min-h-10 min-w-0 flex-1 rounded-r-md bg-transparent px-3 text-sm outline-none"
+                          />
+                        </div>
+                      </Field>
+                      <label className="flex items-center gap-2 text-sm font-semibold">
+                        <Checkbox
+                          checked={form.isB2b}
+                          onCheckedChange={(checked) =>
+                            setForm({ ...form, isB2b: checked === true })
+                          }
+                        />
+                        Preço B2B: orçamento sob consulta
+                      </label>
+                      {form.kind === "kit" && (
+                        <TextField
+                          label="Soma avulsa do kit (R$)"
+                          inputMode="decimal"
+                          value={form.individualPrice}
+                          onChange={(event) =>
+                            setForm({ ...form, individualPrice: event.target.value })
+                          }
+                          onBlur={() =>
+                            setForm((current) => ({
+                              ...current,
+                              individualPrice: Number.isFinite(
+                                nullableNumber(current.individualPrice),
+                              )
+                                ? formatPrice(nullableNumber(current.individualPrice))
+                                : current.individualPrice,
+                            }))
+                          }
+                        />
+                      )}
+                      <AreaField
+                        label="Descrição do produto"
+                        placeholder="Conte o que torna este produto especial, como pode ser usado e quais detalhes de personalização estão disponíveis."
+                        value={form.description}
+                        onChange={(event) =>
+                          setForm({ ...form, description: event.target.value })
                         }
                       />
-                    )}
+                      <label className="flex items-center gap-2 text-sm font-semibold">
+                        <Checkbox
+                          checked={form.homeSlot === "home"}
+                          onCheckedChange={(checked) =>
+                            setForm({ ...form, homeSlot: checked === true ? "home" : null })
+                          }
+                        />
+                        Destacar na página inicial (Home)
+                        <span className="rounded-full bg-[#F3EDF8] px-2 py-0.5 text-xs font-bold text-[#3B2054]">
+                          Highlight
+                        </span>
+                      </label>
+                    </div>
+                    <div className="space-y-5">
+                      <Field label="Tipo de item">
+                        <div className="grid grid-cols-2 rounded-lg border border-[#E6E0EE] bg-[#FAF9FC] p-1">
+                          {(["product", "kit"] as const).map((kind) => (
+                            <button
+                              type="button"
+                              key={kind}
+                              aria-pressed={form.kind === kind}
+                              onClick={() => setForm({ ...form, kind })}
+                              className={`min-h-10 rounded-md px-3 text-sm font-semibold transition-colors ${
+                                form.kind === kind
+                                  ? "bg-white text-[#3B2054] shadow-sm"
+                                  : "text-[#3B2054]/60 hover:text-[#3B2054]"
+                              }`}
+                            >
+                              {kind === "product" ? "Produto" : "Kit"}
+                            </button>
+                          ))}
+                        </div>
+                      </Field>
+                      <Field label="Status de publicação">
+                        <div className="flex items-center gap-2">
+                          <Select
+                            value={form.status}
+                            onValueChange={(value: FormState["status"]) =>
+                              setForm({ ...form, status: value })
+                            }
+                          >
+                            <SelectTrigger className="min-h-11 border-[#E6E0EE] bg-white">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="idea">Ideia</SelectItem>
+                              <SelectItem value="draft">Rascunho</SelectItem>
+                              <SelectItem value="published">Publicado</SelectItem>
+                              {!["idea", "draft", "published"].includes(form.status) && (
+                                <SelectItem value={form.status}>
+                                  {statusLabels[form.status] ?? form.status}
+                                </SelectItem>
+                              )}
+                            </SelectContent>
+                          </Select>
+                          {form.status === "published" && (
+                            <span className="shrink-0 rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700">
+                              Publicado
+                            </span>
+                          )}
+                        </div>
+                      </Field>
+                      <TextField
+                        label="Composição"
+                        placeholder="Impresso em 3D, filamento PLA biodegradável"
+                        value={form.componentNotes}
+                        onChange={(event) =>
+                          setForm({ ...form, componentNotes: event.target.value })
+                        }
+                      />
+                    </div>
                   </div>
                 </section>
                 <section
                   id="fotos"
-                  className="grid scroll-mt-16 gap-4 rounded-2xl border border-[#C69FD5]/30 bg-white/45 p-4 sm:grid-cols-2"
+                  className="grid scroll-mt-16 gap-4 rounded-2xl border border-[#E6E0EE] bg-white p-4 sm:grid-cols-2"
                 >
                   <h3 className="font-extrabold sm:col-span-2">Fotos e capa</h3>
                   <Field label="Selecionar imagem existente em public/">
@@ -1710,7 +1810,7 @@ export function CatalogPage({
                 </section>
                 <section
                   id="envio"
-                  className="scroll-mt-16 rounded-2xl border border-[#C69FD5]/30 bg-white/45 p-4"
+                  className="scroll-mt-16 rounded-2xl border border-[#E6E0EE] bg-white p-4"
                 >
                   <h3 className="mb-4 font-bold">Embalagem e envio</h3>
                   <div className="grid gap-4 sm:grid-cols-2">
@@ -1730,7 +1830,7 @@ export function CatalogPage({
                 </section>
                 <section
                   id="producao"
-                  className="scroll-mt-16 rounded-2xl border border-[#C69FD5]/30 bg-white/45 p-4"
+                  className="scroll-mt-16 rounded-2xl border border-[#E6E0EE] bg-white p-4"
                 >
                   <h3 className="mb-4 font-bold">Produção e personalização</h3>
                   <div className="grid gap-4 sm:grid-cols-3">
@@ -1764,12 +1864,6 @@ export function CatalogPage({
                       value={form.manualMinutes}
                       onChange={(e) => setForm({ ...form, manualMinutes: e.target.value })}
                     />
-                    <TextField
-                      className="sm:col-span-3"
-                      label="Componentes comprados"
-                      value={form.componentNotes}
-                      onChange={(e) => setForm({ ...form, componentNotes: e.target.value })}
-                    />
                     <AreaField
                       label="Variações (uma por linha)"
                       value={form.variations}
@@ -1792,7 +1886,7 @@ export function CatalogPage({
                     />
                   </div>
                 </section>
-                <section className="rounded-2xl border border-[#C69FD5]/30 bg-white/45 p-4">
+                <section className="rounded-2xl border border-[#E6E0EE] bg-white p-4">
                   <h3 className="mb-4 font-bold">Custos e estoque</h3>
                   <div className="grid gap-4 sm:grid-cols-3">
                     <NumberField
@@ -1841,7 +1935,7 @@ export function CatalogPage({
                     </div>
                   </div>
                 </section>
-                <section className="grid gap-4 rounded-2xl border border-[#C69FD5]/30 bg-white/45 p-4 sm:grid-cols-2">
+                <section className="grid gap-4 rounded-2xl border border-[#E6E0EE] bg-white p-4 sm:grid-cols-2">
                   <h3 className="font-bold sm:col-span-2">Medidas e prazo</h3>
                   <NumberField
                     label="Largura (cm)"
@@ -1882,12 +1976,19 @@ export function CatalogPage({
                 </section>
                 <FormError message={error} />
               </fieldset>
-              <div className="sticky bottom-0 flex justify-end gap-2 border-t border-[#C69FD5]/30 bg-white/95 px-5 py-4 backdrop-blur sm:px-8">
+              <div className="sticky bottom-0 flex justify-end gap-2 border-t border-[#E6E0EE] bg-white px-5 py-4 sm:px-8">
                 <Button type="button" variant="outline" onClick={closeEditor}>
                   Cancelar
                 </Button>
-                <Button type="submit" disabled={save.isPending}>
-                  {save.isPending ? "Salvando…" : "Salvar mudanças"}
+                <Button type="submit" disabled={save.isPending} className="shadow-none">
+                  {save.isPending ? (
+                    "Salvando…"
+                  ) : (
+                    <>
+                      <Check />
+                      Salvar produto ou kit
+                    </>
+                  )}
                 </Button>
               </div>
             </form>
