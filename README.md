@@ -27,10 +27,12 @@ no ambiente de execução.
 OAuth Google e recuperação de senha também dependem da configuração de
 redirecionamentos no projeto Supabase.
 
-O atalho local de edição é habilitado por padrão em desenvolvimento e quando o
-Supabase não está configurado; pode ser controlado com
-`VITE_ALLOW_ISABELA_QUICK_LOGIN`. Em produção com Supabase configurado, mantenha-o
-desativado. Os dados operacionais do painel são armazenados localmente no
+Para visualizar o painel sem autenticar durante o desenvolvimento, defina
+`VITE_DEV_BYPASS_AUTH=true` no `.env` e reinicie o servidor Vite. O botão
+“Entrar direto (Modo Preview)” aparecerá no login; rotas protegidas também
+aceitam a sessão mockada. O bypass só funciona quando `import.meta.env.DEV` está
+ativo e não cria nem altera uma sessão Supabase. Não habilite esse modo em builds
+de produção. Os dados operacionais do painel são armazenados localmente no
 navegador; produtos e kits também são sincronizados com a tabela `products` no
 Supabase. A migração `drizzle/migrations/0002_catalog_b2b_product_images.sql`
 configura campos B2B, imagens e atualizações em tempo real do catálogo.

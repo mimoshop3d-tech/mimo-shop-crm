@@ -7,8 +7,10 @@ import {
 } from "@/lib/local-session";
 import {
   isAuthorizedSellerEmail,
+  isDevBypassAuthEnabled,
   isIsabelaQuickLoginEnabled,
   readAuthorizedSellerSession,
+  startDevBypassLogin,
   startIsabelaQuickLogin,
 } from "@/lib/sellerAuth";
 
@@ -16,6 +18,7 @@ describe("autorização da vendedora", () => {
   beforeEach(() => {
     window.localStorage.clear();
     vi.unstubAllEnvs();
+    vi.stubEnv("VITE_DEV_BYPASS_AUTH", "");
   });
 
   it("não autoriza o painel por uma sessão local, mesmo com a flag de atalho", async () => {
@@ -57,6 +60,35 @@ describe("autorização da vendedora", () => {
 
     await expect(readAuthorizedSellerSession()).resolves.toBeNull();
     expect(readPanelProfile()).toBe("Somente leitura");
+  });
+
+  it("permite visualizar o painel com uma sessão mockada apenas em desenvolvimento", async () => {
+    vi.stubEnv("DEV", true);
+    vi.stubEnv("VITE_DEV_BYPASS_AUTH", "true");
+
+    expect(isDevBypassAuthEnabled()).toBe(true);
+    await expect(readAuthorizedSellerSession()).resolves.toMatchObject({
+      role: "seller",
+      owner: "isabela",
+      email: "preview@mimoshop.local",
+      isDevBypass: true,
+    });
+    expect(readPanelProfile()).toBe("Isabela");
+
+    clearAdminSession();
+    expect(startDevBypassLogin()).toMatchObject({
+      email: "preview@mimoshop.local",
+      isDevBypass: true,
+    });
+  });
+
+  it("não habilita o modo Preview em produção, mesmo com a flag definida", async () => {
+    vi.stubEnv("DEV", false);
+    vi.stubEnv("VITE_DEV_BYPASS_AUTH", "true");
+
+    expect(isDevBypassAuthEnabled()).toBe(false);
+    expect(() => startDevBypassLogin()).toThrow("só pode ser usado");
+    await expect(readAuthorizedSellerSession()).resolves.toBeNull();
   });
 
   it("normaliza e valida a lista configurada de e-mails da vendedora", () => {

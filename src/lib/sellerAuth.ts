@@ -2,6 +2,7 @@ import { normalizeEmail } from "./auth";
 import { isSupabaseConfigured, supabase } from "@/integrations/supabase/client";
 import {
   authorizeAdminSession,
+  authorizeDevBypassSession,
   clearAdminSession,
   readSellerSession,
   type SellerSession,
@@ -11,6 +12,12 @@ export type { SellerSession } from "./local-session";
 
 export function isIsabelaQuickLoginEnabled() {
   return false;
+}
+
+export function isDevBypassAuthEnabled() {
+  return (
+    import.meta.env.DEV && import.meta.env["VITE_DEV_BYPASS_AUTH"] === "true"
+  );
 }
 
 export function isAuthorizedSellerEmail(value: string) {
@@ -32,7 +39,22 @@ export function startIsabelaQuickLogin(): SellerSession {
   );
 }
 
+export function startDevBypassLogin(): SellerSession {
+  if (!isDevBypassAuthEnabled()) {
+    throw new Error(
+      "O modo Preview só pode ser usado com a flag de desenvolvimento.",
+    );
+  }
+  return authorizeDevBypassSession();
+}
+
 export async function readAuthorizedSellerSession(): Promise<SellerSession | null> {
+  if (isDevBypassAuthEnabled()) {
+    const session = readSellerSession();
+    if (session?.isDevBypass) return session;
+    return authorizeDevBypassSession();
+  }
+
   const localSession = readSellerSession();
   if (localSession?.isDevBypass) {
     if (isIsabelaQuickLoginEnabled()) return localSession;

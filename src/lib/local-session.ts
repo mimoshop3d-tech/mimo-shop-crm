@@ -2,6 +2,7 @@ export const LOCAL_SESSION_CHANGE = "mimo3d-local-session-change";
 export const PANEL_PROFILE_KEY = "mimo-shop-panel-profile-v1";
 export const ADMIN_AUTH_KEY = "mimo-shop-admin-auth-v1";
 export const SELLER_SESSION_KEY = "mimo-shop-seller-session-v1";
+export const DEV_BYPASS_EMAIL = "preview@mimoshop.local";
 
 export type PanelProfile = "Isabela" | "Somente leitura";
 export type SellerSession = {
@@ -93,6 +94,21 @@ export function authorizeIsabelaQuickSession() {
     } satisfies SellerSession),
   );
   window.dispatchEvent(new Event(LOCAL_SESSION_CHANGE));
+}
+
+export function authorizeDevBypassSession(): SellerSession {
+  const session: SellerSession = {
+    role: "seller",
+    owner: "isabela",
+    isDevBypass: true,
+    email: DEV_BYPASS_EMAIL,
+  };
+  if (typeof window === "undefined") return session;
+  window.localStorage.setItem(ADMIN_AUTH_KEY, "Isabela");
+  window.localStorage.setItem(PANEL_PROFILE_KEY, "Isabela");
+  window.localStorage.setItem(SELLER_SESSION_KEY, JSON.stringify(session));
+  window.dispatchEvent(new Event(LOCAL_SESSION_CHANGE));
+  return session;
 }
 
 export function clearAdminSession() {

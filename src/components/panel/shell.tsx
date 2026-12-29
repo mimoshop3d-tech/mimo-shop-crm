@@ -32,6 +32,7 @@ import { Button } from "@/components/ui/button";
 import { usePanelData } from "./common";
 import {
   clearAdminSession,
+  DEV_BYPASS_EMAIL,
   readPanelProfile,
   readSellerSession,
   subscribeLocalSession,
@@ -498,8 +499,10 @@ export function PanelShell({ children }: { children: ReactNode }) {
 
   async function exitDevEditMode() {
     clearAdminSession();
-    const { error } = await supabase.auth.signOut();
-    if (error) toast.error("Não foi possível encerrar a sessão remota.");
+    if (sellerSession?.email !== DEV_BYPASS_EMAIL) {
+      const { error } = await supabase.auth.signOut();
+      if (error) toast.error("Não foi possível encerrar a sessão remota.");
+    }
     await navigate({ to: "/entrar", search: { access: "denied" } });
   }
 

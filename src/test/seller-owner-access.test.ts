@@ -19,6 +19,7 @@ import { readAuthorizedSellerSession } from "@/lib/sellerAuth";
 describe("acesso ao painel administrativo", () => {
   beforeEach(() => {
     clearAdminSession();
+    vi.stubEnv("VITE_DEV_BYPASS_AUTH", "");
     getSessionMock.mockReset();
     rpcMock.mockReset();
     getSessionMock.mockResolvedValue({

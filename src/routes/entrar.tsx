@@ -16,7 +16,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FormError } from "@/components/form-fields";
-import { readAuthorizedSellerSession } from "@/lib/sellerAuth";
+import {
+  isDevBypassAuthEnabled,
+  readAuthorizedSellerSession,
+  startDevBypassLogin,
+} from "@/lib/sellerAuth";
 import { clearAdminSession } from "@/lib/local-session";
 import {
   getRememberedAdminEmail,
@@ -142,6 +146,17 @@ function LoginPage() {
     } catch {
       setMessage("Não foi possível abrir o acesso. Tente novamente.");
       setBusy(false);
+    }
+  }
+
+  function devBypassLogin() {
+    setMessage(undefined);
+    try {
+      startDevBypassLogin();
+      void navigate({ to: "/painel" });
+    } catch (error) {
+      console.error("Não foi possível iniciar o modo Preview.", error);
+      setMessage("Não foi possível iniciar o modo Preview. Tente novamente.");
     }
   }
 
@@ -320,6 +335,18 @@ function LoginPage() {
               <GoogleMark />
               Entrar com Google
             </Button>
+            {isDevBypassAuthEnabled() && (
+              <Button
+                type="button"
+                variant="secondary"
+                size="lg"
+                className="w-full"
+                onClick={devBypassLogin}
+                disabled={busy}
+              >
+                Entrar direto (Modo Preview)
+              </Button>
+            )}
           </div>
           <div className="mt-7 flex flex-col items-center gap-5">
             <Link
